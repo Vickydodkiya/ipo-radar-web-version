@@ -1,0 +1,78 @@
+/* ============================================================================
+   base.css — reset + typography + native form controls
+   ============================================================================ */
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: var(--fs-14);
+  color: var(--c-text);
+  background: var(--c-bg);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+h1, h2, h3, h4, h5 { margin: 0 0 var(--sp-2); font-weight: 600; letter-spacing: -0.01em; }
+h1 { font-size: var(--fs-24); }
+h2 { font-size: var(--fs-20); }
+h3 { font-size: var(--fs-16); }
+p  { margin: 0 0 var(--sp-3); }
+a  { color: var(--c-brand); text-decoration: none; }
+a:hover { text-decoration: underline; }
+
+.muted        { color: var(--c-text-muted); }
+.subtle       { color: var(--c-text-subtle); }
+.mono         { font-family: var(--font-mono); }
+.text-danger  { color: var(--c-danger); }
+.text-success { color: var(--c-success); }
+.text-warn    { color: var(--c-warn); }
+.text-right   { text-align: right; }
+
+hr { border: 0; border-top: 1px solid var(--c-border-soft); margin: var(--sp-4) 0; }
+
+/* Native controls */
+input, select, textarea, button {
+  font: inherit;
+  color: inherit;
+}
+input[type="text"], input[type="search"], input[type="email"],
+input[type="tel"],  input[type="number"], input[type="password"],
+input[type="date"], select, textarea {
+  width: 100%;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--c-elev-1);
+  color: var(--c-text);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-2);
+  outline: none;
+  transition: border-color var(--dur-1) var(--ease), box-shadow var(--dur-1) var(--ease);
+}
+input:focus, select:focus, textarea:focus {
+  border-color: var(--c-brand);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--c-brand) 25%, transparent);
+}
+textarea { min-height: 92px; resize: vertical; }
+label {
+  display: block;
+  margin-bottom: var(--sp-1);
+  font-size: var(--fs-12);
+  color: var(--c-text-subtle);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+/* Scrollbars (webkit) */
+::-webkit-scrollbar        { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb  { background: var(--c-border); border-radius: var(--r-pill); }
+::-webkit-scrollbar-track  { background: transparent; }
+
+/* Utility */
+.hidden { display: none !important; }
+.row    { display: flex; gap: var(--sp-3); align-items: center; }
+.row-right { display: flex; gap: var(--sp-3); justify-content: flex-end; }
+.stack  { display: flex; flex-direction: column; gap: var(--sp-3); }
+.grid-2 { display: grid; gap: var(--sp-3); grid-template-columns: 1fr 1fr; }
+.grid-3 { display: grid; gap: var(--sp-3); grid-template-columns: repeat(3, 1fr); }
+.grow   { flex: 1; }

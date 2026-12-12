@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en" data-theme="midnight">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>IPO Radar — Live IPOs, GMP &amp; Calendar</title>
+  <meta name="description" content="Live IPO market, grey-market premium (GMP) board and IPO calendar." />
+  <meta name="robots" content="noindex" />
+  <meta name="color-scheme" content="dark light" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; connect-src 'self'">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%234f8cff'/%3E%3Ctext x='32' y='46' font-size='40' font-family='Arial' font-weight='700' text-anchor='middle' fill='white'%3E%E2%82%B9%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles/tokens.css" />
+  <link rel="stylesheet" href="styles/base.css" />
+  <link rel="stylesheet" href="styles/components.css" />
+  <link rel="stylesheet" href="styles/charts.css" />
+  <link rel="stylesheet" href="styles/feed.css" />
+  <link rel="stylesheet" href="styles/app.css" />
+  <script src="js/theme-init.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="site-brand"><span class="site-logo" aria-hidden="true">₹</span><span class="site-name">IPO Radar</span></div>
+    <nav class="site-tabs" id="ipo-tabs" role="tablist" aria-label="Sections">
+      <button class="btn" data-tab="live" role="tab" type="button">📡 Live market</button>
+      <button class="btn" data-tab="gmp" role="tab" type="button">🔥 GMP Board</button>
+      <button class="btn" data-tab="calendar" role="tab" type="button">📅 Calendar</button>
+    </nav>
+    <div class="site-actions">
+      <button class="chip chip-status" id="status-chip" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="status-panel" title="Data status">
+        <i class="dot" aria-hidden="true"></i><span id="status-text">Loading…</span>
+      </button>
+      <button class="btn btn-ghost" id="btn-theme" type="button" title="Switch theme" aria-label="Switch theme">☼</button>
+    </div>
+  </header>
+
+  <section class="status-panel" id="status-panel" hidden aria-label="Data status"></section>
+  <div class="demo-banner" id="demo-banner" hidden><b>Demo data.</b> These are sample IPOs dated around 14 Oct 2026 — not real market data. Run the scheduled workflow (see README) to get live data.</div>
+
+  <main class="site-main" id="view-root">
+    <div id="pane-live" role="tabpanel" hidden></div>
+    <div id="pane-gmp" role="tabpanel" hidden></div>
+    <div id="pane-calendar" role="tabpanel" hidden></div>
+  </main>
+
+  <footer class="site-foot">
+    IPO figures, grey-market premiums and dates are unofficial, may be delayed or wrong, and are not investment advice.
+    Always check the exchange and registrar notices.
+  </footer>
+
+  <div class="toast-host" id="toast-host" aria-live="polite"></div>
+  <noscript><p style="padding:24px">IPO Radar needs JavaScript.</p></noscript>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

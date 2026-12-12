@@ -1,0 +1,16 @@
+{
+  "name": "ipo-radar",
+  "version": "1.0.0",
+  "description": "Live IPO market, GMP board and IPO calendar \u2014 a static site for GitHub Pages, with a scheduled data build.",
+  "private": true,
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build:data": "node scraper/build-data.js",
+    "demo": "node scraper/build-data.js --demo && node scripts/serve.js",
+    "serve": "node scripts/serve.js",
+    "test": "node --test \"tests/*.test.js\""
+  }
+}

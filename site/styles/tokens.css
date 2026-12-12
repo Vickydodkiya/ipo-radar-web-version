@@ -1,0 +1,149 @@
+/* ============================================================================
+   tokens.css
+   Design tokens. Themes swap tokens only — every component reads variables.
+   ============================================================================ */
+
+:root {
+  /* Spacing (8-pt scale) */
+  --sp-0: 0;
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+  --sp-12: 48px;
+
+  /* Radius */
+  --r-1: 4px;
+  --r-2: 8px;
+  --r-3: 12px;
+  --r-4: 16px;
+  --r-pill: 999px;
+
+  /* Type */
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
+               Arial, "Noto Sans", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
+               "Liberation Mono", monospace;
+  --fs-11: 11px;
+  --fs-12: 12px;
+  --fs-13: 13px;
+  --fs-14: 14px;
+  --fs-15: 15px;
+  --fs-16: 16px;
+  --fs-18: 18px;
+  --fs-20: 20px;
+  --fs-24: 24px;
+  --fs-32: 32px;
+
+  /* Layout */
+  --nav-w: 232px;
+  --header-h: 56px;
+  --drawer-w: 420px;
+
+  /* Motion */
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --ease: cubic-bezier(.2,.7,.2,1);
+}
+
+/* ------------------- Midnight (default) ----------------------- */
+[data-theme="midnight"] {
+  --c-bg:            #0b1020;
+  --c-surface:       #10162a;
+  --c-elev-1:        #171f36;
+  --c-elev-2:        #1d2742;
+  --c-border:        #253052;
+  --c-border-soft:   #1c2540;
+
+  --c-text:          #e6ecf5;
+  --c-text-subtle:   #a3adc2;
+  --c-text-muted:    #6f7a94;
+  --c-text-invert:   #0b1020;
+
+  --c-brand:         #7ecbff;
+  --c-brand-strong:  #59b6ff;
+  --c-brand-ink:     #04203a;
+
+  --c-success:       #4ade80;
+  --c-warn:          #fbbf24;
+  --c-danger:        #f87171;
+  --c-info:          #93c5fd;
+
+  --c-chip-bg:       rgba(126,203,255,.14);
+  --c-chip-ink:      #cfe6ff;
+
+  --shadow-1: 0 1px 2px rgba(0,0,0,.35);
+  --shadow-2: 0 8px 24px rgba(0,0,0,.45);
+  --shadow-3: 0 24px 60px rgba(0,0,0,.55);
+
+  --overlay-scrim: rgba(4,10,25,.72);
+}
+
+/* ------------------- Dark ------------------------------------- */
+[data-theme="dark"] {
+  --c-bg:            #0f1115;
+  --c-surface:       #161a22;
+  --c-elev-1:        #1c212b;
+  --c-elev-2:        #232936;
+  --c-border:        #2a3140;
+  --c-border-soft:   #212836;
+
+  --c-text:          #e6e8ee;
+  --c-text-subtle:   #a7adbb;
+  --c-text-muted:    #6a7180;
+  --c-text-invert:   #0f1115;
+
+  --c-brand:         #8ab4f8;
+  --c-brand-strong:  #6fa1f5;
+  --c-brand-ink:     #0b1a34;
+
+  --c-success:       #34d399;
+  --c-warn:          #fbbf24;
+  --c-danger:        #f87171;
+  --c-info:          #93c5fd;
+
+  --c-chip-bg:       rgba(138,180,248,.14);
+  --c-chip-ink:      #cfd8ff;
+
+  --shadow-1: 0 1px 2px rgba(0,0,0,.35);
+  --shadow-2: 0 8px 24px rgba(0,0,0,.45);
+  --shadow-3: 0 24px 60px rgba(0,0,0,.55);
+  --overlay-scrim: rgba(0,0,0,.72);
+}
+
+/* ------------------- Light ------------------------------------ */
+[data-theme="light"] {
+  --c-bg:            #f5f7fb;
+  --c-surface:       #ffffff;
+  --c-elev-1:        #ffffff;
+  --c-elev-2:        #f9fbff;
+  --c-border:        #dfe4ee;
+  --c-border-soft:   #ecf0f7;
+
+  --c-text:          #0f172a;
+  --c-text-subtle:   #475569;
+  --c-text-muted:    #7c8698;
+  --c-text-invert:   #ffffff;
+
+  --c-brand:         #2563eb;
+  --c-brand-strong:  #1d4ed8;
+  --c-brand-ink:     #ffffff;
+
+  --c-success:       #059669;
+  --c-warn:          #d97706;
+  --c-danger:        #dc2626;
+  --c-info:          #2563eb;
+
+  --c-chip-bg:       rgba(37,99,235,.10);
+  --c-chip-ink:      #1e3a8a;
+
+  --shadow-1: 0 1px 2px rgba(15,23,42,.06);
+  --shadow-2: 0 8px 24px rgba(15,23,42,.10);
+  --shadow-3: 0 24px 60px rgba(15,23,42,.16);
+
+  --overlay-scrim: rgba(15,23,42,.42);
+}
