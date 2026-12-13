@@ -103,5 +103,7 @@ setInterval(() => { if (!document.hidden) refreshLists(); }, LISTS_REFRESH_MS);
 document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - lastCheck > LISTS_REFRESH_MS) refreshLists(); });
 
 // ---------------------------------------------------------------- go
-show(tabFromHash());
+// Always open on the Live market feed on a fresh page load. This mounts and loads
+// the live feed immediately instead of waiting for the Live market tab to be clicked.
+show("live");
 api.meta(true);
