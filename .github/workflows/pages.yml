@@ -1,11 +1,18 @@
 # Update data and deploy
 #
-# Builds the data snapshots (scraper/build-data.js) and publishes site/ to GitHub Pages.
-#   * on a schedule  — every 15 min during the Indian day, hourly overnight
-#   * on every push to the default branch
-#   * on demand      — Actions tab → "Update data and deploy" → Run workflow
+# Collects the data (scraper/build-data.js) and publishes site/ to GitHub Pages.
 #
-# One-time setting:  Repository → Settings → Pages → Build and deployment → Source = "GitHub Actions".
+#   every 15 min, 09:30–19:20 IST   "auto" run: the IPOs that are open today get fresh subscription / GMP details;
+#                                    once an hour (when the last full run is 55+ min old) it is a FULL run instead:
+#                                    holidays, GMP board, Live market list, calendar and every IPO's details.
+#                                    With no IPO open, a 15-minute run does nothing and deploys nothing.
+#   hourly, the rest of the day      "auto" run (always a full one, no IPO is open then)
+#   on every push to main/master     full run
+#   on demand                        Actions tab → "Update data and deploy" → Run workflow (full or fast)
+#
+# One-time settings (see README):
+#   * Settings → Pages → Build and deployment → Source = "GitHub Actions"
+#   * Settings → Secrets and variables → Actions → New repository secret  IPO_SOURCES  (the four data addresses)
 
 name: Update data and deploy
 
@@ -13,11 +20,21 @@ on:
   push:
     branches: [main, master]
   schedule:
-    # UTC. 03:00–17:59 UTC = 08:30–23:29 IST: every 15 minutes (off the :00/:30 marks, which GitHub delays most)
-    - cron: "7,22,37,52 3-17 * * *"
-    # the rest of the night: hourly
-    - cron: "17 18-23,0-2 * * *"
+    # UTC. 04:00–13:59 UTC = 09:30–19:29 IST: every 15 minutes (off the :00/:30 marks, which GitHub delays most)
+    - cron: "2,17,32,47 4-13 * * *"
+    # the rest of the day: hourly
+    - cron: "32 14-23,0-3 * * *"
   workflow_dispatch:
+    inputs:
+      mode:
+        description: "full = everything, fast = only the IPOs open today"
+        type: choice
+        options: [full, fast]
+        default: full
+      debug:
+        description: "Keep the raw pages of unreadable sources as a downloadable artifact (for fixing a layout change)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,7 +42,7 @@ permissions:
   id-token: write
   actions: write            # only used by the "keep the schedule alive" step
 
-# Never run two deployments at once; a newer run waits for the one in progress (it is not cancelled mid-deploy).
+# Runs never overlap (they share the data cache); a newer run waits for the one in progress.
 concurrency:
   group: pages
   cancel-in-progress: false
@@ -37,6 +54,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      changed: ${{ steps.build.outputs.changed }}
     steps:
       - uses: actions/checkout@v6
 
@@ -44,39 +63,47 @@ jobs:
         with:
           node-version: 22
 
-      # Only when the code changed (not on every scheduled run): the parsers' own tests + the end-to-end pipeline test.
+      # Only when the code changed (not on every scheduled run). The tests use made-up addresses, no secret needed.
       - name: Test
         if: github.event_name == 'push'
         run: npm test
 
-      # The last good snapshot. A source that is down for a while then keeps showing its last good data (marked "stale").
-      - name: Restore the previous data
+      # The private snapshot of the last run (never published). A source that is down for a while then keeps
+      # showing its last good data, and a 15-minute run only has to refresh the IPOs that are open.
+      - name: Restore the previous snapshot
         uses: actions/cache/restore@v4
         with:
-          path: site/data
+          path: .cache/data
           key: ipo-data-${{ github.run_id }}
           restore-keys: |
             ipo-data-
 
-      - name: Build the data
+      - name: Collect and publish the data
+        id: build
+        env:
+          IPO_SOURCES: ${{ secrets.IPO_SOURCES }}
+          IPO_ID_SALT: ${{ secrets.IPO_ID_SALT }}          # optional
+          BUILD_MODE: ${{ github.event_name == 'schedule' && 'auto' || inputs.mode || 'full' }}
         run: node scraper/build-data.js
 
-      - name: Save the data for the next run
+      - name: Save the snapshot for the next run
+        if: steps.build.outputs.changed == 'true'
         uses: actions/cache/save@v4
         with:
-          path: site/data
+          path: .cache/data
           key: ipo-data-${{ github.run_id }}
 
-      # Raw pages are kept (3 days) only when a parser could not read a page, so a layout change can be diagnosed.
+      # Only on a manual run with "debug" ticked: the raw pages a parser could not read.
       - name: Keep the raw pages of unreadable sources
-        if: always() && hashFiles('.cache/market-debug/**') != ''
+        if: github.event_name == 'workflow_dispatch' && inputs.debug && hashFiles('.cache/market-debug/**') != ''
         uses: actions/upload-artifact@v4
         with:
           name: market-debug
           path: .cache/market-debug
-          retention-days: 3
+          retention-days: 1
 
       - name: Upload the site
+        if: steps.build.outputs.changed == 'true'
         uses: actions/upload-pages-artifact@v4
         with:
           path: site
@@ -92,6 +119,7 @@ jobs:
 
   deploy:
     needs: build
+    if: needs.build.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:

@@ -64,8 +64,13 @@ const hasNum = (s) => /\d/.test(String(s || ""));
 const numOrNull = (s) => (hasNum(s) ? parseNum(s) : null);
 
 // The source's own name / address must never reach the UI or the saved records.
-const BRAND_TEST = /ipo[\s-]?ji\b|ipoji\.com/i;
-const BRAND_ALL = /(?:https?:\/\/)?(?:www\.)?ipoji\.com\S*|\bipo[\s-]?ji\b/gi;
+// The brand is the site's own host label (e.g. "example" for www.example.com), matched loosely ("Example", "EX-AMPLE").
+const SITE_HOST = (() => { try { return new URL(URLS.SITE).hostname.replace(/^www\./, ""); } catch (_) { return ""; } })();
+const BRAND_LABEL = SITE_HOST.split(".")[0];
+const rxEsc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const BRAND_LOOSE = BRAND_LABEL.length >= 4 ? BRAND_LABEL.split("").map(rxEsc).join("[\\s-]?") : "";
+const BRAND_TEST = SITE_HOST ? new RegExp((BRAND_LOOSE ? `${BRAND_LOOSE}\\b|` : "") + rxEsc(SITE_HOST), "i") : /(?!)/;
+const BRAND_ALL = SITE_HOST ? new RegExp(`(?:https?:\\/\\/)?(?:www\\.)?${rxEsc(SITE_HOST)}\\S*` + (BRAND_LOOSE ? `|\\b${BRAND_LOOSE}\\b` : ""), "gi") : /(?!)/g;
 const hasBrand = (s) => BRAND_TEST.test(String(s || ""));
 const scrub = (s) => String(s == null ? "" : s).replace(BRAND_ALL, "").replace(/\s{2,}/g, " ").trim();
 const cleanLines = (lines) => (lines || []).filter(l => !hasBrand(l)).map(l => l.replace(/\u0001/g, ""));
@@ -268,7 +273,7 @@ function exchangeOf(v) {
 }
 
 // ---- Mainboard / SME segment badge of a LIST card ----------------------------
-// ipoji prints the segment as a small badge on every card: "Mainboard", or "NSE SME" / "BSE SME", with the status chip
+// The site prints the segment as a small badge on every card: "Mainboard", or "NSE SME" / "BSE SME", with the status chip
 // ("Live", "Pre-Apply", "Allotment Out" ...) on the same line. That one badge is copied as the card's board — no detail page is
 // opened for it. Everything else on a card is NOT a segment badge and is ignored: the company name, the "BSE, NSE" exchange chip,
 // the status chip, "Tentative Dates & Price", the "Apply" / "Check Allotment" / "View ... IPO" buttons, footer links.

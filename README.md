@@ -4,57 +4,70 @@ The **IPO tabs** of IPO Manager as a website you host yourself on GitHub Pages:
 
 | Tab | What it shows |
 |---|---|
-| **Live market** | Open / upcoming / recently listed IPOs as cards, with a details overlay (overview, subscription, GMP history, financials, valuation, reservation, company, dates). Filters, search and sorting. |
+| **Live market** | Open / upcoming / recently listed IPOs as cards, with a details window (overview, GMP, subscription, lots & profit, reservation, financials, company). Filters, search, sorting. |
 | **GMP Board** | The grey-market premium table, sortable. |
 | **Calendar** | Agenda and month views of opens, closes, allotments, listings and exchange holidays. Clicking an IPO opens its details in *Live market*. |
 
-Not included, because they need the desktop app's local database or its other tools: *My IPOs*, Create / Update IPO, Apply (IPO Bridge), "Sync holidays" button.
+Not included (they need the desktop app's local database): *My IPOs*, Create / Update IPO, Apply.
 
 ---
 
 ## How it works
 
-A web page cannot read other websites (the browser blocks it), so the data is collected **ahead of time**:
+A web page cannot read other websites (the browser blocks it), so the data is collected **ahead of time** by a GitHub Actions workflow and deployed with the pages:
 
 ```
-GitHub Actions (every 15 min)            GitHub Pages
-  node scraper/build-data.js     ──►     site/            (static HTML/JS/CSS)
-     │  the original app's parsers       site/data/*.json  (fresh snapshots)
-     └─ writes site/data/*.json
+GitHub Actions                                          GitHub Pages
+  1. collect  → private snapshot (.cache/data)  ─┐
+  2. publish  → site/data/*.json (sanitized)    ─┴──►   site/  (static pages + data)
 ```
 
-* `scraper/` — the original IPO Manager parsers, unchanged, plus `build-data.js` which runs them and writes JSON files.
-* `site/` — the website. It only reads `site/data/*.json` from its own address, so it works at `https://<you>.github.io/<repo>/` and on a custom domain alike.
-* `.github/workflows/pages.yml` — builds the data on a schedule (every 15 min from 08:30 to 23:30 IST, hourly overnight), on every push, and on demand, then deploys `site/`.
+* `scraper/` — the original IPO Manager parsers, unchanged, plus the build.
+* `site/` — the website; it only reads `site/data/*.json` from its own address.
+* `.github/workflows/pages.yml` — the schedule.
 
-If one source is down, the site keeps that feed's **last good data**, marks it *stale*, and says why in the status chip in the header. Feeds are independent — a failing GMP table never takes down the Live market or the Calendar. If nothing has ever loaded, each tab shows a plain explanation instead of an empty page.
+### Refresh timing
+
+| What | How often |
+|---|---|
+| **Subscription and GMP history of IPOs that are open today** | every **15 minutes**, 09:30–19:20 IST |
+| **Everything else** — Live market list, GMP Board, Calendar, all other IPO details | every **hour** |
+| The open page | re-reads the open IPO's details every **15 minutes**, and the three lists every **hour**, while it is on screen |
+
+A static site cannot know whether anyone is looking at it, so the 15-minute run is kept light instead: it only touches IPOs whose bidding is open today, and when none is open it does nothing at all (no request, no deployment). Pressing **Refresh** in a tab, or **Refresh data** in a details window, loads the newest published data at once.
+
+### What visitors can see
+
+The files the site serves contain only what the pages draw: no feed names, no error texts, no parser notes, no addresses. IPO ids are opaque (a keyed hash, so no file name mirrors the data sources' own links), every text is scrubbed of source names, and before each publish the finished files **and the pages** are scanned — if anything still names a source, the publish stops and the site keeps its previous data.
+
+The three data addresses are **not in this repository either**. They live in one repository secret, `IPO_SOURCES`, and GitHub hides them in workflow logs. A public repository therefore shows no sign of where the data comes from.
 
 ---
 
-## Deploy (3 steps)
+## Deploy (4 steps)
 
-1. **Put the files in a GitHub repository.** Use a dedicated repository (GitHub allows one Pages site per repository). Copy the contents of this folder to its root, commit and push to `main` (or `master`).
-2. **Settings → Pages → Build and deployment → Source = "GitHub Actions".**
-3. **Actions tab → "Update data and deploy" → Run workflow.** After about a minute the site is live at the URL shown in the run's *deploy* step. From then on it refreshes itself.
+1. **Put the files in a GitHub repository.** Use a dedicated repository (GitHub allows one Pages site per repository). Copy the contents of this folder to its root and push to `main` (or `master`).
+2. **Add the secret.** Settings → Secrets and variables → Actions → *New repository secret* → name **`IPO_SOURCES`**, value: the single line from `IPO_SOURCES-secret-value.txt` (delivered next to this zip — paste it, then keep that file out of the repository).
+   *(Optional: a second secret `IPO_ID_SALT` with any random text makes the opaque IPO ids unguessable.)*
+3. **Settings → Pages → Build and deployment → Source = "GitHub Actions".**
+4. **Actions tab → "Update data and deploy" → Run workflow.** After about a minute the site is live at the URL shown in the run's *deploy* step. From then on it refreshes itself.
 
-That is all; there is nothing to install on your side and no secrets to add.
+If step 2 is missed the run stops with *"The data sources are not configured"* — add the secret and run it again.
 
-> The first push also runs the tests. The first run may deploy before the Pages source was switched — if so, switch it (step 2) and run the workflow again.
+The secret holds one line of JSON with four web addresses: `site` (the IPO list and details), `gmp` (the grey-market table), `holidayPage` and `holidayApi` (the exchange's holiday page and feed). See `scraper/config/sources.js`.
 
 ---
 
 ## Try it locally
 
-Node 22 or newer. No `npm install` is needed — there are no dependencies.
+Node 22 or newer. No `npm install` — there are no dependencies.
 
 ```bash
-npm run demo        # builds sample data offline and serves the site on http://localhost:8080
-npm run build:data  # builds real data into site/data (needs internet access to the sources)
-npm run serve       # serves site/ on http://localhost:8080  (npm run serve -- --port 9000 --base /ipo-radar/)
-npm test            # 102 tests: parsers, build pipeline, site adapter, static checks
+npm run demo        # sample data, fully offline, served on http://localhost:8080
+npm test            # 122 tests: parsers, build, public files, pages, workflow
 ```
 
-`npm run demo` uses made-up sample pages, shows a "demo data" banner, and never touches the network.
+With real data on your own computer: save the same JSON as `scraper/config/sources.local.json` (git-ignored), then `npm run build:data` (add `-- --mode fast` for the 15-minute kind of run) and `npm run serve`.
 
 ---
 
@@ -62,33 +75,34 @@ npm test            # 102 tests: parsers, build pipeline, site adapter, static c
 
 | What | Where |
 |---|---|
-| How often the data refreshes | the two `cron:` lines in `.github/workflows/pages.yml` (UTC). GitHub may delay scheduled runs by a few minutes. |
-| Source addresses, the wording searched for on the pages | `scraper/config/market-urls.js` — the one file to edit when a source changes its layout. |
-| How many IPO detail pages are fetched per run, pauses, keep-last-good windows | `TUNE` at the top of `scraper/build-data.js`. |
-| Page title, colours | `site/index.html`, `site/styles/tokens.css`. |
+| Schedule | the two `cron:` lines in `.github/workflows/pages.yml` (UTC) |
+| Page refresh intervals | `LISTS_REFRESH_MS` in `site/js/app.js`, `DETAIL_REFRESH_MS` in `site/js/views/live-market.js` |
+| How old the lists may get before a 15-minute run becomes a full one | `FULL_EVERY_MS` in `scraper/build-data.js` |
+| Page wording / layout rules of the sources | `scraper/config/market-urls.js` |
+| Title, colours | `site/index.html`, `site/styles/tokens.css` |
 
 ---
 
 ## Troubleshooting
 
-**The site says "No data has been published yet".** Run the workflow once (step 3). Check that Pages → Source is *GitHub Actions*.
+**"No data" / "not available yet" on the site.** Run the workflow once (step 4) and check that Pages → Source is *GitHub Actions*.
 
-**The header chip says "stale" or a feed shows an error.** Open the latest run in the Actions tab; the *Build the data* step prints each feed's status and the reason. Common causes:
+**A tab says the data is not available right now.** Open the latest run in the Actions tab. The *Collect and publish the data* step lists each feed with the reason (addresses are shown as `***`). Common causes:
 
-* *A source refuses the request (HTTP 403 / 429 / timeouts).* Some sites block the shared IP ranges GitHub's hosted runners use. Options: lower the schedule frequency; or use a **self-hosted runner** (any always-on computer, even a Raspberry Pi — change `runs-on: ubuntu-latest` to `runs-on: self-hosted` in the `build` job, keep `deploy` as is); or run `npm run build:data` yourself and commit `site/data`.
-* *The source changed its page layout.* The run uploads a `market-debug` artifact (kept 3 days) with the raw page the parser could not read. Add the new wording to the lists in `scraper/config/market-urls.js`.
+* *A source refuses the request (HTTP 403 / 429).* Some sites block the IP ranges of GitHub's hosted runners. Either lower the schedule, or use a **self-hosted runner** (change `runs-on: ubuntu-latest` to `runs-on: self-hosted` in the `build` job), or run `npm run build:data` yourself and commit `site/data`.
+* *A source changed its page layout.* Run the workflow manually with **debug** ticked: the raw pages are kept for a day as the `market-debug` artifact. Then adjust the wording lists in `scraper/config/market-urls.js`.
+
+Meanwhile each tab keeps showing its last good data.
 
 **The schedule stopped.** GitHub disables scheduled workflows after 60 days without repository activity. The workflow re-enables itself on every scheduled run, which normally prevents it; if it ever happens, press *Enable workflow* in the Actions tab.
 
-**Private repository.** GitHub Pages from a private repo needs a paid GitHub plan, and Actions minutes are limited (2,000 a month on the free plan). The default schedule is about 70 runs a day, each billed as roughly 2 minutes (the build and the deploy job, each rounded up) — around 4,000 minutes a month — so on a private repo lower the frequency (for example hourly).
+**Private repository.** GitHub Pages from a private repo needs a paid GitHub plan. Actions minutes are limited (2,000 a month on the free plan): a 15-minute run takes about a minute when nothing is open and about two when an IPO is open; budget roughly 1,500–3,000 minutes a month, and on a private repo consider a lighter schedule.
 
 ---
 
 ## Good to know
 
-* **Freshness.** The site shows a snapshot, at most about 15 minutes old during the day. The page checks for a newer snapshot every 5 minutes and when you return to the tab, and refreshes itself.
 * **Dates** are Indian calendar dates (the build runs in `Asia/Kolkata`).
-* **Sources are not named** anywhere on the site, in the data files or in error messages — the addresses live only in `scraper/config/market-urls.js`. Check the sources' terms of use before publishing their data on a public website; if in doubt, keep the repository private or restrict who can view the Pages site.
-* **Search engines:** the page carries `noindex`.
-* **Security:** the page has a strict Content-Security-Policy (same-origin only, no inline scripts, no third-party requests, no cookies, no analytics).
-* **Not financial advice.** The data is scraped, unofficial and can be wrong or late; the page footer says so.
+* **Search engines:** the page carries `noindex`. It has a strict Content-Security-Policy (same-origin only, no inline scripts, no third-party requests, no cookies, no analytics).
+* **The data is scraped, unofficial and can be late or wrong.** The pages carry no disclaimer text by design — add one in `site/index.html` if you publish this for others. Check the sources' terms of use before showing their data publicly.
+* **Data content:** names, prices, dates and figures are what the sources print; the layout of the GMP Board and Live market follows the original app.

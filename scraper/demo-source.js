@@ -23,7 +23,7 @@ const NAMES = {
 };
 const titleOf = (slug) => NAMES[slug] || String(slug).replace(/-ipo$/, "").split("-").map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 
-// ---- GMP table (investorgain-style report) -------------------------------------------------------------------------
+// ---- GMP table (grey-market report table) -------------------------------------------------------------------------
 const td = (cells) => `<tr>${cells.map((c) => `<td>${c}</td>`).join("")}</tr>`;
 const HEAD = ["Name ↑↓", "GMP ↑↓", "Rating", "Sub", "Price (₹)", "IPO Size", "Lot", "Open", "Close", "BoA Dt", "Listing", "Updated-On", "Anchor"];
 const gmpReport = () => `<!doctype html><html><body><h1>IPO GMP Live</h1><table>

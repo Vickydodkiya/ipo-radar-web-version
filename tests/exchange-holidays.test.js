@@ -1,3 +1,4 @@
+require("./_env");
 const test = require("node:test");
 const assert = require("node:assert");
 const eh = require("../scraper/services/exchange-holidays");

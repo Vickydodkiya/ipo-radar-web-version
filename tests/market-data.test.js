@@ -1,3 +1,4 @@
+require("./_env");
 const test = require("node:test");
 const assert = require("node:assert");
 const m = require("../scraper/services/market-data");
@@ -7,7 +8,7 @@ const fx = require("./market-fixtures");
 // Local-time "now" (the app uses the machine's calendar date): 14 Oct 2026, 01:30.
 const NOW = new Date(2026, 9, 14, 1, 30);
 const SLUG = "hd-fire-protect-ipo";
-const BRAND = /ipo[\s-]?ji|ipoji/i;
+const BRAND = /sample[\s-]?ipo/i;
 
 function buildDetails(opts = {}) {
   const detail = m.parseDetail(fx.detailPage(opts), { slug: SLUG });
@@ -291,7 +292,7 @@ test("service: list, details, create/update with a fake network, cache and neutr
 
   const bad = m.createService({ db, settings: { get: () => [] }, fetchImpl: async () => ({ ok: false, status: 403 }), now: () => NOW });
   await assert.rejects(() => bad.list(), e => /HTTP 403/.test(e.message) && !BRAND.test(e.message));
-  const down = m.createService({ db, settings: { get: () => [] }, fetchImpl: async () => { throw new Error("getaddrinfo ENOTFOUND www.ipoji.com"); }, now: () => NOW });
+  const down = m.createService({ db, settings: { get: () => [] }, fetchImpl: async () => { throw new Error("getaddrinfo ENOTFOUND www.sampleipo.test"); }, now: () => NOW });
   await assert.rejects(() => down.list(), e => /Cannot reach the market data source/.test(e.message) && !BRAND.test(e.message));
 });
 

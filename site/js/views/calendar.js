@@ -4,8 +4,7 @@
 // Day-by-day IPO calendar: which IPOs open, close, get their allotment, list (or have listed), plus exchange
 // holidays. Two views of the same data — an Agenda (grouped by day) and a Month grid with a day panel.
 // Sits beside "Live market" and "GMP Board" and uses the same toolbar and card styles.
-// Read-only; a failure only shows a message in this tab. The data is the snapshot
-// data/calendar.json written by scraper/build-data.js; filtering / grouping / the month grid are
+// Read-only; a failure only shows a message in this tab. Filtering / grouping / the month grid are
 // pure functions in calendar-model.js. Choosing an IPO opens its details in the Live market tab (onOpenIpo).
 // Board / event-type / view choices are remembered (ui-prefs.js).
 // ============================================================================
@@ -46,8 +45,7 @@ export function mountCalendar(host, { onOpenIpo } = {}) {
     <div class="cal-kinds" id="cal-kinds" role="group" aria-label="Event types">
       ${KINDS.map(k => `<button class="cal-chip" type="button" data-kind="${k.key}" aria-pressed="true" title="Show / hide “${esc(k.label)}” events">${esc(k.label)}</button>`).join("")}
     </div>
-    <div id="cal-body"></div>
-    <p class="lm-foot-note">Dates come from a public IPO calendar and can change — the exchange and registrar notices are final. Allotment and listing days marked “Est.” follow the standard timetable. Choose an IPO to open its details in the Live market tab.</p>`;
+    <div id="cal-body"></div>`;
   const $ = (s) => host.querySelector(s);
   $("#cal-board").value = boardF;
 
@@ -100,8 +98,8 @@ export function mountCalendar(host, { onOpenIpo } = {}) {
     const all = (data && data.events) || [], vis = filterEvents(all, filters());
     const ipoShown = vis.filter(e => e.kind !== "holiday").length, ipoAll = all.filter(e => e.kind !== "holiday").length;
     const when = data && data.fetchedAt ? new Date(data.fetchedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
-    meta.textContent = `${ipoShown} of ${ipoAll} events · updated ${when}${data && data.stale ? " (saved copy — refresh failed)" : ""}`;
-    const warn = data && data.warning ? `<div class="lm-notice warn">${esc(data.warning)}</div>` : "";
+    meta.textContent = `${ipoShown} of ${ipoAll} events · updated ${when}`;
+    const warn = "";
     if (!ipoShown) {
       body.innerHTML = `${warn}<div class="lm-notice"><b>No IPO events match these filters.</b><span class="muted">${ipoAll ? "Try a different board or event type, or clear the search." : "The calendar has no IPO events right now."}</span>${ipoAll ? `<button class="btn btn-sm" type="button" data-act="clear">Clear filters</button>` : ""}</div>`;
       return;
@@ -122,7 +120,7 @@ export function mountCalendar(host, { onOpenIpo } = {}) {
     const rb = $("#cal-refresh"); rb.disabled = true; rb.classList.add("is-busy");
     draw();
     try { data = await api.calendar.list(!!force); }
-    catch (e) { error = (e && e.message) || String(e); if (data) ui.toast("Refresh failed: " + error, "warn"); }
+    catch (e) { error = (e && e.message) || String(e); if (data) ui.toast("Could not refresh the data just now.", "warn"); }
     loading = false;
     rb.disabled = false; rb.classList.remove("is-busy");
     draw();

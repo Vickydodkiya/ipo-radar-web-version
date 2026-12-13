@@ -1,3 +1,4 @@
+require("./_env");
 // End-to-end tests of scraper/build-data.js against the offline sample source (scraper/demo-source.js):
 // the real parsers run unchanged; only the network is replaced.
 const test = require("node:test");
@@ -11,13 +12,14 @@ const { build, report, publicMsg } = require("../scraper/build-data");
 const { demoFetch, DEMO_NOW } = require("../scraper/demo-source");
 
 const ROOT = path.resolve(__dirname, "..");
-const BRAND = /ipo[\s-]?ji|investorgain|nseindia/i;
+const BRAND = /sample[\s-]?(ipo|gmp|exchange)/i;
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "ipo-radar-"));
 const J = (dir, f) => JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
 const quiet = () => {};
-const run = (out, fetchImpl = demoFetch) => build({ outDir: out, fetchImpl, now: () => DEMO_NOW, log: quiet, mode: "demo" });
+const MIN = 60 * 1000;
+const run = (raw, fetchImpl = demoFetch, { plan = "full", ms = 0 } = {}) => build({ rawDir: raw, plan, fetchImpl, now: () => new Date(DEMO_NOW.getTime() + ms), log: quiet, mode: "demo" });
 const resp = (body, status = 200) => ({ ok: status < 400, status, headers: { get: () => null, getSetCookie: () => [] }, text: async () => body, json: async () => JSON.parse(body) });
-const withFailures = (pred) => async (url, o) => (pred(String(url)) ? (() => { throw new Error("getaddrinfo ENOTFOUND www.ipoji.com"); })() : demoFetch(url, o));
+const withFailures = (pred) => async (url, o) => (pred(String(url)) ? (() => { throw new Error("getaddrinfo ENOTFOUND www.sampleipo.test"); })() : demoFetch(url, o));
 const allFiles = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? allFiles(path.join(dir, e.name)) : [path.join(dir, e.name)]));
 
 test("a full build writes every snapshot, with content the views can use", async () => {
@@ -52,7 +54,7 @@ test("the GMP of a card the main source left empty is filled from the GMP table 
 
 test("every source down on the first run: nothing throws, each feed says why, and no source is named", async () => {
   const out = tmp();
-  const { manifest } = await run(out, async () => { throw new Error("getaddrinfo ENOTFOUND www.ipoji.com / investorgain.com / www.nseindia.com"); });
+  const { manifest } = await run(out, async () => { throw new Error("getaddrinfo ENOTFOUND www.sampleipo.test / samplegmp.test / www.sampleexchange.test"); });
   for (const f of ["market", "gmp", "calendar", "holidays"]) assert.strictEqual(manifest.feeds[f].ok, false, f);
   for (const f of ["market.json", "gmp.json", "calendar.json"]) { const j = J(out, f); assert.strictEqual(j.unavailable, true, f); assert.ok(j.error && j.error.length > 10, f); }
   for (const file of allFiles(out)) assert.ok(!BRAND.test(fs.readFileSync(file, "utf8")), `source named in ${file}`);
@@ -81,7 +83,7 @@ test("a source that goes down later keeps its LAST GOOD data, marked stale, with
 test("a short calendar outage keeps the last good calendar; after 6 hours the estimated one takes over", async () => {
   const out = tmp(); await run(out);
   const down = async (u, o) => (u === CFG.IPO_CALENDAR.PAGE ? resp("nope", 503) : demoFetch(u, o));
-  const at = (ms) => build({ outDir: out, fetchImpl: down, now: () => new Date(DEMO_NOW.getTime() + ms), log: quiet, mode: "demo" });
+  const at = (ms) => run(out, down, { ms });
   await at(20 * 60 * 1000);                                                   // 20 minutes later
   let cal = J(out, "calendar.json");
   assert.strictEqual(cal.stale, true); assert.strictEqual(cal.source, "calendar"); assert.ok(cal.warning);
@@ -133,7 +135,7 @@ test("the calendar's own IPOs get a details file too, so 'open details' works fr
 });
 
 test("publicMsg: no source host names, no machine paths, points at this repo's config", () => {
-  const cases = ["getaddrinfo ENOTFOUND www.ipoji.com", "connect ECONNREFUSED investorgain.com:443", "fetch failed https://www.nseindia.com/api/holiday-master?type=trading", "IPOJI is down"];
+  const cases = ["getaddrinfo ENOTFOUND www.sampleipo.test", "connect ECONNREFUSED samplegmp.test:443", "fetch failed https://www.sampleexchange.test/api/holiday-master?type=trading", "SAMPLEIPO is down", "Sample IPO is down"];
   for (const c of cases) assert.ok(!BRAND.test(publicMsg(new Error(c))), c);
   assert.ok(!/\/home\/runner/.test(publicMsg(new Error("Raw page saved to /home/runner/work/x/.cache/market-debug/a.html."))));
   assert.match(publicMsg(new Error("see main/config/market-urls.js")), /scraper\/config\/market-urls\.js/);
@@ -145,15 +147,27 @@ test("the build runs in India time whatever the machine's time zone is (a GitHub
   assert.strictEqual(r.stdout.trim(), "Asia/Kolkata -330", r.stderr);
 });
 
-test("CLI: `--demo --out` builds a complete site/data and exits 0; the report prints every feed", () => {
-  const out = path.join(tmp(), "data");
-  const summary = path.join(tmp(), "summary.md");
-  const r = spawnSync(process.execPath, ["scraper/build-data.js", "--demo", "--out", out], { cwd: ROOT, encoding: "utf8", env: { ...process.env, GITHUB_STEP_SUMMARY: summary } });
+test("CLI: `--demo` collects privately, publishes site data, exits 0, and reports every feed", () => {
+  const base = tmp(); const out = path.join(base, "data"), raw = path.join(base, "raw");
+  const summary = path.join(base, "summary.md"), outputs = path.join(base, "outputs.txt");
+  const r = spawnSync(process.execPath, ["scraper/build-data.js", "--demo", "--raw", raw, "--out", out], { cwd: ROOT, encoding: "utf8", env: { ...process.env, GITHUB_STEP_SUMMARY: summary, GITHUB_OUTPUT: outputs, GITHUB_ACTIONS: "true" } });
   assert.strictEqual(r.status, 0, r.stderr);
-  for (const f of ["manifest.json", "market.json", "gmp.json", "calendar.json", "holidays.json"]) assert.ok(fs.existsSync(path.join(out, f)), f);
+  for (const f of ["manifest.json", "market.json", "gmp.json", "calendar.json"]) assert.ok(fs.existsSync(path.join(out, f)), f);
+  assert.ok(!fs.existsSync(path.join(out, "holidays.json")), "the holiday list is internal");
+  assert.ok(fs.existsSync(path.join(raw, "holidays.json")) && fs.existsSync(path.join(raw, "details")), "the private snapshot is kept apart");
   assert.match(r.stdout, /market\s+✅/); assert.match(r.stdout, /gmp\s+✅/);
   assert.match(fs.readFileSync(summary, "utf8"), /\| market \| ✅ ok \|/);
+  assert.match(fs.readFileSync(outputs, "utf8"), /changed=true/);
   assert.strictEqual(J(out, "manifest.json").mode, "demo");
+  assert.match(r.stdout, /::add-mask::https:\/\/www\.sampleipo\.test/, "GitHub is told to hide the source addresses in logs");
+});
+
+test("CLI: without the sources configured it stops with a clear message that never shows a value", () => {
+  const env = { ...process.env }; delete env.IPO_SOURCES;
+  let r = spawnSync(process.execPath, ["scraper/build-data.js", "--raw", path.join(tmp(), "raw"), "--out", path.join(tmp(), "out")], { cwd: ROOT, encoding: "utf8", env });
+  assert.strictEqual(r.status, 1); assert.match(r.stderr, /IPO_SOURCES/); assert.match(r.stdout + r.stderr, /::error title=Data sources not configured/);
+  r = spawnSync(process.execPath, ["scraper/build-data.js"], { cwd: ROOT, encoding: "utf8", env: { ...env, IPO_SOURCES: JSON.stringify({ site: "https://secret-host.example.com", gmp: "nope" }) } });
+  assert.strictEqual(r.status, 1); assert.ok(!/secret-host/.test(r.stdout + r.stderr), "a configured value is never echoed");
 });
 
 test("report() raises GitHub annotations for failing feeds", async () => {
@@ -163,4 +177,80 @@ test("report() raises GitHub annotations for failing feeds", async () => {
   process.env.GITHUB_ACTIONS = "true"; console.log = (...a) => lines.push(a.join(" "));
   try { report(manifest, { log: (l) => lines.push(l) }); } finally { console.log = old; if (had === undefined) delete process.env.GITHUB_ACTIONS; else process.env.GITHUB_ACTIONS = had; }
   assert.ok(lines.some((l) => /^::(error|warning) title=Feed gmp::/.test(l)), lines.join("\n"));
+});
+
+// ---------------------------------------------------------------- the three kinds of run
+const { decidePlan, openToday, istDate, TUNE } = require("../scraper/build-data");
+
+test("fast run: only the IPOs open today are read again — no list, calendar, holiday or GMP-table request", async () => {
+  const raw = tmp(); await run(raw);
+  const before = J(raw, "manifest.json");
+  const marketBefore = fs.readFileSync(path.join(raw, "market.json"), "utf8");
+  const calBefore = fs.readFileSync(path.join(raw, "calendar.json"), "utf8");
+  const jioBefore = fs.readFileSync(path.join(raw, "details", "jio-platforms-ipo.json"), "utf8");
+  const seen = []; const spy = (u, o) => { seen.push(String(u)); return demoFetch(u, o); };
+  const res = await run(raw, spy, { plan: "fast", ms: 15 * MIN });
+  assert.strictEqual(res.plan, "fast"); assert.strictEqual(res.changed, true);
+  const open = J(raw, "market.json").rows.filter((r) => r.status === "Open").map((r) => r.marketId);
+  assert.ok(open.length >= 2, "the sample has IPOs that are open");
+  assert.ok(seen.length >= open.length);
+  for (const u of seen) assert.ok(open.some((slug) => u.includes(`/${slug}`)) || CFG.GMP_FALLBACK.PAGES.includes(u), `unexpected request: ${u}`);
+  for (const slug of open) assert.strictEqual(J(raw, `details/${slug}.json`).fetchedAt, new Date(DEMO_NOW.getTime() + 15 * MIN).toISOString(), `${slug} was refreshed`);
+  assert.strictEqual(fs.readFileSync(path.join(raw, "market.json"), "utf8"), marketBefore, "the list is left alone");
+  assert.strictEqual(fs.readFileSync(path.join(raw, "calendar.json"), "utf8"), calBefore);
+  assert.strictEqual(fs.readFileSync(path.join(raw, "details", "jio-platforms-ipo.json"), "utf8"), jioBefore, "an IPO that is not open is left alone");
+  const after = J(raw, "manifest.json");
+  assert.strictEqual(after.mainAt, before.mainAt, "only a full run moves the lists' timestamp");
+  assert.ok(after.generatedAt > before.generatedAt);
+  assert.strictEqual(after.feeds.market.count, before.feeds.market.count, "the other feeds' state is kept");
+});
+
+test("fast run with no IPO open today: nothing is requested, nothing changes, nothing is published", async () => {
+  const raw = tmp(); await run(raw);
+  const manifestBefore = fs.readFileSync(path.join(raw, "manifest.json"), "utf8");
+  let calls = 0; const spy = (u, o) => { calls++; return demoFetch(u, o); };
+  const res = await run(raw, spy, { plan: "fast", ms: 30 * 24 * 60 * MIN });
+  assert.strictEqual(res.changed, false); assert.strictEqual(calls, 0);
+  assert.strictEqual(fs.readFileSync(path.join(raw, "manifest.json"), "utf8"), manifestBefore);
+});
+
+test("fast run when the open IPOs cannot be read: nothing is published and the last good details stay", async () => {
+  const raw = tmp(); await run(raw);
+  const res = await run(raw, withFailures(() => true), { plan: "fast", ms: 15 * MIN });
+  assert.strictEqual(res.changed, false);
+  assert.strictEqual(J(raw, "details/hd-fire-protect-ipo.json").name, "HD Fire Protect");
+  assert.strictEqual(J(raw, "manifest.json").generatedAt, DEMO_NOW.toISOString());
+});
+
+test("auto: the first run is full, the next ones within the hour are fast, and a full one is due after 55 minutes", async () => {
+  const raw = tmp();
+  assert.strictEqual((await run(raw, demoFetch, { plan: "auto" })).plan, "full");
+  assert.strictEqual((await run(raw, demoFetch, { plan: "auto", ms: 17 * MIN })).plan, "fast");
+  assert.strictEqual((await run(raw, demoFetch, { plan: "auto", ms: 34 * MIN })).plan, "fast");
+  const late = await run(raw, demoFetch, { plan: "auto", ms: 56 * MIN });
+  assert.strictEqual(late.plan, "full");
+  assert.strictEqual(J(raw, "manifest.json").mainAt, new Date(DEMO_NOW.getTime() + 56 * MIN).toISOString());
+});
+
+test("decidePlan / openToday / istDate", () => {
+  const at = new Date("2026-10-14T06:30:00Z"), mk = (min) => ({ mainAt: new Date(at.getTime() - min * MIN).toISOString() });
+  const ok = { rows: [1] };
+  assert.strictEqual(decidePlan({ manifest: null, market: ok, at }), "full");
+  assert.strictEqual(decidePlan({ manifest: mk(10), market: null, at }), "full", "no list yet");
+  assert.strictEqual(decidePlan({ manifest: mk(10), market: { unavailable: true }, at }), "full");
+  assert.strictEqual(decidePlan({ manifest: {}, market: ok, at }), "full");
+  assert.strictEqual(decidePlan({ manifest: mk(54), market: ok, at }), "fast");
+  assert.strictEqual(decidePlan({ manifest: mk(55), market: ok, at }), "full");
+  assert.strictEqual(decidePlan({ manifest: mk(-30), market: ok, at }), "full", "a clock that went backwards never keeps a run fast");
+  assert.strictEqual(TUNE.FULL_EVERY_MS, 55 * MIN);
+  assert.strictEqual(istDate(new Date("2026-10-14T20:00:00Z")), "2026-10-15", "20:00 UTC is already the next day in India");
+  const rows = [
+    { marketId: "a-ipo", openDate: "2026-10-13", closeDate: "2026-10-15", status: "Open" },
+    { marketId: "b-ipo", openDate: "2026-10-14", closeDate: "2026-10-14", status: "Open" },
+    { marketId: "c-ipo", openDate: "2026-10-10", closeDate: "2026-10-13", status: "Open" },      // stale status: closed yesterday
+    { marketId: "d-ipo", openDate: "2026-10-15", closeDate: "2026-10-17", status: "Upcoming" },
+    { marketId: "e-ipo", status: "Open" },                                                         // no dates: the status decides
+    { marketId: "Bad Slug!", openDate: "2026-10-14", closeDate: "2026-10-14" }
+  ];
+  assert.deepStrictEqual(openToday(rows, "2026-10-14"), ["a-ipo", "b-ipo", "e-ipo"]);
 });

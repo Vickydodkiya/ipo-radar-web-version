@@ -5,10 +5,8 @@
 // tabbed detail overlay (Overview · GMP · Subscription · Lots & profit · Reservation ·
 // Financials · Company).
 //
-// Standalone-site version: the data is a snapshot (data/market.json and
-// data/details/<slug>.json) produced by scraper/build-data.js — this file is display only.
-// The feed is unofficial: failures show a message here and never affect the other tabs.
-// Nothing here names the data source or links out to it.
+// Display only: it draws whatever data/market.json and data/details/<id>.json contain.
+// A failure shows a message here and never affects the other tabs.
 // ============================================================================
 
 import { api } from "../api.js";
@@ -114,9 +112,7 @@ export function mountLiveMarket(host) {
       <button class="btn" id="lm-refresh" type="button"><span class="lm-spin-ico" aria-hidden="true">⟳</span> Refresh</button>
       <span class="lm-meta" id="lm-meta" aria-live="polite"></span>
     </div>
-    <div id="lm-body"></div>
-    <p class="lm-foot-note">Showing IPOs whose dates are announced. GMP is an unofficial grey-market figure, not an exchange price, and all data may be delayed or change. Select an IPO for its full details.
-      <span class="lm-hol" id="lm-hol"></span></p>`;
+    <div id="lm-body"></div>`;
   const $ = (s) => host.querySelector(s);
   $("#lm-status").value = statusF; $("#lm-board").value = boardF; $("#lm-sort").value = sortF;
   const paintRev = () => { const b = $("#lm-rev"); b.setAttribute("aria-pressed", String(revF)); b.classList.toggle("btn-primary", revF); };
@@ -222,8 +218,7 @@ export function mountLiveMarket(host) {
       <div class="lm-gmp ${up ? "is-up" : down ? "is-down" : ""}">
         ${hasGmp ? `
           <div class="lm-gmp-main"><span>Grey market premium</span><b>${r.gmpAmount ? signedInr(r.gmpAmount) : "—"}</b><em>${r.gmpPercent > 0 ? "+" : ""}${pct(r.gmpPercent, 1)}</em></div>
-          <div class="lm-gmp-sub"><span>Est. listing <b>${r.estListing ? inr0(r.estListing) : "—"}</b></span>${r.expectedProfit ? `<span>Per lot <b class="${tone(r.expectedProfit)}">${signedInr(r.expectedProfit)}</b></span>` : ""}</div>
-          ${r.gmpSource === "backup" ? `<div class="lm-gmp-src" title="The main source had no GMP for this IPO${r.gmpUpdated ? "; updated " + esc(r.gmpUpdated) : ""}">GMP from backup source</div>` : ""}`
+          <div class="lm-gmp-sub"><span>Est. listing <b>${r.estListing ? inr0(r.estListing) : "—"}</b></span>${r.expectedProfit ? `<span>Per lot <b class="${tone(r.expectedProfit)}">${signedInr(r.expectedProfit)}</b></span>` : ""}</div>`
         : `<div class="lm-gmp-main"><span>Grey market premium</span><b class="muted">Not available</b></div>`}
       </div>
       ${r.subscription > 0 ? `<div class="lm-sub" title="Subscribed ${esc(r.subscriptionText)} overall"><span>Subscribed</span><div class="lm-meter" style="--w:${subW.toFixed(1)}%"><i></i><u></u></div><b>${esc(r.subscriptionText)}</b></div>` : ""}
@@ -240,13 +235,13 @@ export function mountLiveMarket(host) {
     if (loading && !data) { body.innerHTML = skeleton(); meta.textContent = "Loading…"; return; }
     if (error && !data) {
       meta.textContent = "";
-      body.innerHTML = `<div class="lm-notice"><b>Live market is unavailable right now.</b><span>${esc(error)}</span><span class="muted">The site refreshes its data on a schedule. Click the data status in the header to see which feeds are working.</span><button class="btn btn-sm" type="button" data-act="retry">Try again</button></div>`;
+      body.innerHTML = `<div class="lm-notice"><b>Live market is unavailable right now.</b><span>${esc(error)}</span><button class="btn btn-sm" type="button" data-act="retry">Try again</button></div>`;
       return;
     }
     const all = (data && data.rows) || [];
     const rows = visible();
     const open = all.filter(r => r.status === "Open").length, soon = all.filter(r => r.status === "Upcoming").length;
-    meta.textContent = data ? `${rows.length} of ${all.length} IPOs · ${open} open · ${soon} upcoming · updated ${new Date(data.fetchedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}${data.stale ? " (saved copy — refresh failed)" : ""}` : "";
+    meta.textContent = data ? `${rows.length} of ${all.length} IPOs · ${open} open · ${soon} upcoming · updated ${new Date(data.fetchedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : "";
     if (!rows.length) {
       body.innerHTML = `<div class="lm-notice"><b>No IPOs match these filters.</b><span class="muted">${all.length ? "Try a different status or clear the search." : "No IPOs with announced dates right now."}</span>${all.length ? `<button class="btn btn-sm" type="button" data-act="clear">Clear filters</button>` : ""}</div>`;
       return;
@@ -254,29 +249,32 @@ export function mountLiveMarket(host) {
     body.innerHTML = `<div class="lm-grid">${rows.map(card).join("")}</div>`;
   }
 
-  // "Exchange holidays: 17 saved · synced 15 Oct, 10:02 · Sync now" — refund / listing dates skip these days.
-  async function drawHolidays() {
-    const el = $("#lm-hol"); if (!el) return;
-    try {
-      const s = await api.market.holidayStatus();
-      if (!s) { el.innerHTML = ""; return; }
-      const when = s.lastSyncAt ? new Date(s.lastSyncAt).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "";
-      el.innerHTML = `Refund and listing dates skip weekends and exchange holidays (${s.count ? `${s.count} saved` : "none saved yet"}${when ? `, synced ${esc(when)}` : ""}${s.lastError ? ` — last sync failed` : ""}).`;
-      el.title = s.lastError || "";
-    } catch (_) { el.innerHTML = ""; }
-  }
-
   async function load(force) {
     loading = true; error = "";
     const rb = $("#lm-refresh"); rb.disabled = true; rb.classList.add("is-busy");
     draw();
     try { data = await api.market.list(force); }
-    catch (e) { error = (e && e.message) || String(e); if (data) ui.toast("Refresh failed: " + error, "warn"); }
+    catch (e) { error = (e && e.message) || String(e); if (data) ui.toast("Could not refresh the data just now.", "warn"); }
     loading = false;
     rb.disabled = false; rb.classList.remove("is-busy");
     draw();
-    drawHolidays();
   }
+
+  // The details of the IPO on screen (subscription, GMP …) are re-read every 15 minutes while the page is visible.
+  const DETAIL_REFRESH_MS = 15 * 60 * 1000;
+  async function refreshOpenDetails() {
+    if (!document.contains(host)) { clearInterval(detailTimer); return; }
+    if (!ov || !ov.d || document.hidden) return;
+    const mine = ov;
+    try {
+      const fresh = await api.market.details(mine.slug, true);
+      if (ov !== mine || JSON.stringify(fresh) === JSON.stringify(mine.d)) return;      // closed meanwhile, or nothing new
+      const pane = mine.node.querySelector("#lm-pane"), top = pane ? pane.scrollTop : 0;
+      mine.d = fresh; drawOverlay();
+      const again = mine.node.querySelector("#lm-pane"); if (again) again.scrollTop = top;
+    } catch (_) { /* keep showing what is there */ }
+  }
+  const detailTimer = setInterval(refreshOpenDetails, DETAIL_REFRESH_MS);
 
   // Keep the timelines moving while the screen stays open: redraw just the rails once a minute.
   function swapNode(old, html) { const t = document.createElement("template"); t.innerHTML = html.trim(); const n = t.content.firstElementChild; if (n && old.parentNode) { n.classList.add("no-anim"); old.replaceWith(n); } }
@@ -361,7 +359,7 @@ export function mountLiveMarket(host) {
         <span class="lm-avatar lg" data-status="${esc(d.status)}" aria-hidden="true">${esc(initials(d.name))}</span>
         <div class="lm-head-main">
           <h2>${esc(d.name)}${d.aliasName && !String(d.name || "").toLowerCase().startsWith(String(d.aliasName).toLowerCase()) ? ` <small>${esc(d.aliasName)}</small>` : ""}</h2>
-          <div class="lm-tags">${statusTag(d.status)}${d.board ? tag(d.board) : ""}${d.exchange ? tag(d.exchange) : ""}${d.issueKind ? tag(d.issueKind) : ""}${d.tentative ? tag("Tentative", "badge-warn") : ""}<span class="lm-sub-line">Fetched ${esc(new Date(d.fetchedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }))}</span></div>
+          <div class="lm-tags">${statusTag(d.status)}${d.board ? tag(d.board) : ""}${d.exchange ? tag(d.exchange) : ""}${d.issueKind ? tag(d.issueKind) : ""}${d.tentative ? tag("Tentative", "badge-warn") : ""}</div>
         </div>
         <button class="btn btn-ghost lm-x" type="button" data-ov="close" title="Close (Esc)" aria-label="Close">×</button>
       </header>
@@ -502,7 +500,7 @@ export function mountLiveMarket(host) {
       </div>
       <section class="lm-sec"><h4>GMP trend</h4>
         <div class="lm-chart" id="lm-gmp-chart">${items.length > 1 ? "" : emptyBlock("Not enough observations", "A trend line needs at least two readings.")}</div>
-        <p class="lm-note">Unofficial grey-market figure — not published by any exchange, and not a promise of the listing price.${g.source === "backup" ? " This GMP comes from the backup source (the main source had none), so the history is shorter." : ""}</p>
+        <p class="lm-note">Unofficial grey-market figure — not published by any exchange, and not a promise of the listing price.</p>
       </section>
       ${rows ? `<section class="lm-sec"><h4>All observations</h4><div class="lm-scroll"><table class="table lm-table"><thead><tr><th>Date &amp; time</th><th class="text-right">GMP</th><th class="text-right">Change</th><th class="text-right">GMP %</th><th class="text-right">Indicative price</th></tr></thead><tbody>${rows}</tbody></table></div></section>` : ""}`,
       mount: (pane) => {

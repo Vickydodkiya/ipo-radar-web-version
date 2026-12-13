@@ -1,3 +1,4 @@
+require("./_env");
 // IPO event calendar (main/services/ipo-calendar.js): page parser, fallback built from the Live market list, cached service.
 const test = require("node:test");
 const assert = require("node:assert");
@@ -7,7 +8,7 @@ const NOW = new Date(2026, 11, 8, 10, 0);                       // 8 Dec 2026, 1
 
 // ---- page builders: the same page in two markups (entry as spans / entry as nested divs) --------------------------------
 const entry = (slug, name, badge, status, shape = 1) => shape === 1
-  ? `<a href="https://www.ipoji.com/ipo/${slug}"><span>${name}</span><span>${badge}</span><span>${status}</span></a>`
+  ? `<a href="https://www.sampleipo.test/ipo/${slug}"><span>${name}</span><span>${badge}</span><span>${status}</span></a>`
   : `<a class="ev" href="/ipo/${slug}"><div><div>${name}</div><div class="b">${badge}</div></div><div>${status}</div></a>`;
 const day = (hdr, body, extra = "") => `<section><div class="h"><h3><span>${hdr}</span>${extra}</h3><span>3 events</span><button>Add Reminder</button></div>${body}</section>`;
 const page = (shape = 1) => `<html><body><nav><a href="/ipo/current-ipo">Current</a><a href="/sme-ipo/current-ipo">SME</a></nav>
@@ -138,17 +139,17 @@ test("service: a page with no recognisable events falls back to the Live market 
     assert.ok(/no events were recognised/.test(r.warning) && /Live market/.test(r.warning) && /estimates/.test(r.warning), r.warning);
     assert.deepStrictEqual(r.events.map(e => e.kind), ["open", "closing", "holiday"]);
     assert.ok(fs.existsSync(path.join(dir, "ipo-calendar-page.html")), "raw page saved for diagnosis");
-    assert.ok(!/ipoji/i.test(r.warning), "no site name in user-facing text");
+    assert.ok(!/sample[\s-]?ipo/i.test(r.warning), "no site name in user-facing text");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("service: when the page is unreachable the Live market list is used; with nothing at all it throws a neutral message", async () => {
-  const down = async () => { throw new Error("getaddrinfo ENOTFOUND www.ipoji.com"); };
+  const down = async () => { throw new Error("getaddrinfo ENOTFOUND www.sampleipo.test"); };
   const a = mkSvc({ fetchImpl: down, liveRows: async () => [{ slug: "oyo-ipo", name: "Oyo", board: "Mainboard", openDate: "2026-12-08", closeDate: "2026-12-10" }] });
   const r = await a.svc.list();
   assert.strictEqual(r.source, "live"); assert.ok(/Cannot reach the IPO calendar source/.test(r.warning));
   const b = mkSvc({ fetchImpl: down });
-  await assert.rejects(() => b.svc.list(), (e) => /Cannot reach the IPO calendar source/.test(e.message) && !/ipoji/i.test(e.message));
+  await assert.rejects(() => b.svc.list(), (e) => /Cannot reach the IPO calendar source/.test(e.message) && !/sample[\s-]?ipo/i.test(e.message));
   const http500 = mkSvc({ fetchImpl: async () => resp("x", false, 503) });
   await assert.rejects(() => http500.svc.list(), /HTTP 503/);
   const empty = mkSvc({ fetchImpl: async () => resp("<html></html>") });

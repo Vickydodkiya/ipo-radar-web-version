@@ -5,18 +5,20 @@ const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 
-const SITE = path.resolve(__dirname, "..", "site");
+const ROOT = path.resolve(__dirname, "..");
+const SITE = path.join(ROOT, "site");
 const read = (rel) => fs.readFileSync(path.join(SITE, rel), "utf8");
 const walk = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
 const files = walk(SITE).filter((f) => !f.includes(path.sep + "data" + path.sep));            // site/data is generated, not source
 const rel = (f) => path.relative(SITE, f).split(path.sep).join("/");
 
-// ---------------------------------------------------------------- js/api.js, with a fake network
+// ---------------------------------------------------------------- js/api.js, with a fake network and clock
 function loadApi(store) {
-  const requests = []; const events = [];
+  const requests = []; const events = []; const clock = { t: 1_000_000 };
   const respond = (status, body) => ({ ok: status < 400, status, json: async () => { if (body === undefined) throw new SyntaxError("bad json"); return body; } });
   const ctx = {
-    URL, console, Date, Promise, encodeURIComponent, String, Number, Error, SyntaxError, JSON,
+    URL, console, Promise, encodeURIComponent, String, Number, Error, SyntaxError, JSON,
+    Date: { now: () => clock.t },
     CustomEvent: class { constructor(t, o) { this.type = t; this.detail = o && o.detail; } },
     window: { dispatchEvent: (e) => { events.push(e); return true; } },
     fetch: async (url, opts) => {
@@ -29,57 +31,61 @@ function loadApi(store) {
   const src = read("js/api.js").replace(/^export /gm, "").replace("import.meta.url", JSON.stringify("file:///site/js/api.js"));
   vm.runInContext("globalThis.__api = null;", vm.createContext(ctx));
   vm.runInContext(src + "\n;globalThis.__api = api;", ctx);
-  return { api: ctx.__api, requests, events };
+  return { api: ctx.__api, requests, events, clock };
 }
-const MANIFEST = { schema: 1, mode: "live", generatedAt: "2026-12-12T04:00:00.000Z", feeds: {} };
+const MANIFEST = { v: 1, at: "2026-12-12T04:15:00.000Z", main: "2026-12-12T04:00:00.000Z" };
+const count = (reqs, name) => reqs.filter((r) => r.path.endsWith("/" + name)).length;
 
-test("api: nothing published yet -> a plain-language message that says what to do", async () => {
+test("api: nothing published yet -> a plain message, with nothing about how data is produced", async () => {
   const { api } = loadApi({});
-  for (const call of [() => api.market.list(), () => api.gmp.list(), () => api.calendar.list()]) await assert.rejects(call, /No data has been published yet.*workflow/);
+  for (const call of [() => api.market.list(), () => api.gmp.list(), () => api.calendar.list()]) await assert.rejects(call, (e) => /not available yet/.test(e.message) && !/workflow|action|readme|github/i.test(e.message));
   assert.strictEqual(await api.meta(), null);
 });
 
-test("api: the manifest is never cached; every data file is requested with the build id so a new build is picked up at once", async () => {
-  const { api, requests } = loadApi({ "manifest.json": MANIFEST, "market.json": { rows: [1] }, "gmp.json": { rows: [] }, "calendar.json": { events: [] } });
+test("api: the manifest is never cached; lists are requested with the lists' stamp, an IPO's details with the latest stamp", async () => {
+  const { api, requests } = loadApi({ "manifest.json": MANIFEST, "market.json": { rows: [1] }, "details/iabc.json": { slug: "iabc", name: "A" } });
   assert.deepStrictEqual(await api.market.list(), { rows: [1] });
-  const m = requests.find((r) => r.path.endsWith("/manifest.json")); const d = requests.find((r) => r.path.endsWith("/market.json"));
+  assert.strictEqual((await api.market.details("iabc")).name, "A");
+  const m = requests.find((r) => r.path.endsWith("/manifest.json")), l = requests.find((r) => r.path.endsWith("/market.json")), d = requests.find((r) => r.path.endsWith("/iabc.json"));
   assert.deepStrictEqual(JSON.parse(JSON.stringify(m.opts)), { cache: "no-store" });
   assert.match(m.search, /^\?v=\d+$/);
-  assert.strictEqual(d.search, "?v=" + encodeURIComponent(MANIFEST.generatedAt));
+  assert.strictEqual(l.search, "?v=" + encodeURIComponent(MANIFEST.main));
+  assert.strictEqual(d.search, "?v=" + encodeURIComponent(MANIFEST.at));
 });
 
-test("api: a forced reload fetches the manifest again, a normal one does not", async () => {
-  const { api, requests } = loadApi({ "manifest.json": MANIFEST, "market.json": { rows: [] }, "gmp.json": { rows: [] } });
-  const n = () => requests.filter((r) => r.path.endsWith("/manifest.json")).length;
-  await api.market.list(false); await api.gmp.list(false); assert.strictEqual(n(), 1);
-  await api.market.list(true); assert.strictEqual(n(), 2);
+test("api: the manifest is re-read when forced and when it is 2+ minutes old, not on every call", async () => {
+  const { api, requests, clock } = loadApi({ "manifest.json": MANIFEST, "market.json": { rows: [] }, "gmp.json": { rows: [] } });
+  await api.market.list(false); await api.gmp.list(false); assert.strictEqual(count(requests, "manifest.json"), 1);
+  clock.t += 60 * 1000; await api.market.list(false); assert.strictEqual(count(requests, "manifest.json"), 1, "1 minute: still fresh");
+  clock.t += 90 * 1000; await api.market.list(false); assert.strictEqual(count(requests, "manifest.json"), 2, "2.5 minutes: asked again");
+  await api.market.list(true); assert.strictEqual(count(requests, "manifest.json"), 3, "forced");
 });
 
-test("api: announces each fresh manifest (the header status listens)", async () => {
+test("api: announces each fresh manifest (the page listens to refresh itself)", async () => {
   const { api, events } = loadApi({ "manifest.json": MANIFEST });
   await api.meta(true);
-  assert.strictEqual(events.length, 1); assert.strictEqual(events[0].type, "ipo:manifest"); assert.strictEqual(events[0].detail.generatedAt, MANIFEST.generatedAt);
+  assert.strictEqual(events.length, 1); assert.strictEqual(events[0].type, "ipo:manifest"); assert.strictEqual(events[0].detail.main, MANIFEST.main);
 });
 
-test("api: a feed the build could not read reports the build's reason, not a crash", async () => {
-  const { api } = loadApi({ "manifest.json": MANIFEST, "market.json": { unavailable: true, error: "Cannot reach the market data source (HTTP 403)." } });
-  await assert.rejects(() => api.market.list(), /HTTP 403/);
+test("api: a feed that is not available shows the plain sentence the publisher wrote", async () => {
+  const { api } = loadApi({ "manifest.json": MANIFEST, "market.json": { unavailable: true, error: "The data is not available right now. Please try again a little later." } });
+  await assert.rejects(() => api.market.list(), /not available right now/);
 });
 
-test("api: details — a missing file explains itself; bad slugs never reach the network; a broken file is reported", async () => {
-  const { api, requests } = loadApi({ "manifest.json": MANIFEST, "details/ok-ipo.json": { slug: "ok-ipo", name: "Ok" }, "details/broken-ipo.json": undefined });
-  assert.strictEqual((await api.market.details("ok-ipo")).name, "Ok");
-  await assert.rejects(() => api.market.details("nobody-ipo"), /have not been collected yet/);
+test("api: details — a missing file explains itself; bad ids never reach the network; a broken file is reported", async () => {
+  const { api, requests } = loadApi({ "manifest.json": MANIFEST, "details/iok.json": { slug: "iok", name: "Ok" }, "details/ibroken.json": undefined });
+  assert.strictEqual((await api.market.details("iok")).name, "Ok");
+  await assert.rejects(() => api.market.details("inobody"), /not available yet/);
   const before = requests.length;
   for (const bad of ["../manifest", "A B", "", null, "a/b", "-x"]) await assert.rejects(() => api.market.details(bad), /Invalid IPO identifier/);
-  assert.strictEqual(requests.length, before, "no request for an invalid slug");
-  await assert.rejects(() => api.market.details("broken-ipo"), /could not be read/);
+  assert.strictEqual(requests.length, before, "no request for an invalid id");
+  await assert.rejects(() => api.market.details("ibroken"), /could not be read/);
 });
 
-test("api: holiday status drops the rows and never throws", async () => {
-  const { api } = loadApi({ "manifest.json": MANIFEST, "holidays.json": { count: 4, lastSyncAt: "x", rows: [{ date: "2026-01-26" }] } });
-  assert.deepStrictEqual(JSON.parse(JSON.stringify(await api.market.holidayStatus())), { count: 4, lastSyncAt: "x" });
-  assert.strictEqual(await loadApi({}).api.market.holidayStatus(), null);
+test("api: nothing but what the pages use is exposed", () => {
+  const { api } = loadApi({});
+  assert.deepStrictEqual(Object.keys(api).sort(), ["calendar", "gmp", "market", "meta"]);
+  assert.deepStrictEqual(Object.keys(api.market).sort(), ["details", "list"]);
 });
 
 // ---------------------------------------------------------------- static checks
@@ -119,11 +125,32 @@ test("static: nothing from the desktop app is left in the site (database, Bridge
   }
 });
 
-test("static: the data sources are never named or linked in anything the browser loads", () => {
+test("static: nothing a visitor can read says where the data comes from or how it is collected", () => {
   for (const f of files) {
     if (!/\.(js|html|css|json|svg|txt)$/.test(f)) continue;
-    assert.ok(!/ipo[\s-]?ji|investorgain|nseindia/i.test(fs.readFileSync(f, "utf8")), `source named in ${rel(f)}`);
+    const src = fs.readFileSync(f, "utf8");
+    assert.ok(!/sample(ipo|gmp|exchange)/i.test(src), `a source is named in ${rel(f)}`);
+    for (const bad of [/\bsource\b/i, /backup/i, /scrap/i, /build-data/i, /\bworkflow\b/i, /snapshot/i, /readme/i, /github/i, /\bparser\b/i, /last saved copy/i, /refresh failed/i])
+      assert.ok(!bad.test(src), `${rel(f)} mentions ${bad}`);
   }
+});
+
+test("static: the page shows no data-status chip or panel, no page footer and no notes under the tabs", () => {
+  const html = read("index.html");
+  for (const gone of [/status-chip/, /status-panel/, /<footer/, /site-foot/, /Data status/]) assert.ok(!gone.test(html), `index.html still has ${gone}`);
+  for (const v of ["live-market", "gmp-board", "calendar"]) {
+    const src = read(`js/views/${v}.js`);
+    assert.ok(!/lm-foot-note|lm-hol\b|lm-gmp-src|GMP from|Fetched |saved copy|[Dd]ata status/.test(src), `${v}.js still draws a source / status note`);
+  }
+  assert.ok(!/status-chip|FEED_NAMES|paintStatus/.test(read("js/app.js")));
+  for (const css of ["styles/app.css", "styles/feed.css"]) assert.ok(!/status-panel|chip-status|site-foot|lm-foot-note|lm-gmp-src|lm-hol\b/.test(read(css)), `${css} still styles a removed element`);
+});
+
+test("static: refresh timing — lists once an hour, the open IPO's details every 15 minutes", () => {
+  assert.match(read("js/app.js"), /const LISTS_REFRESH_MS = 60 \* 60 \* 1000;/);
+  assert.match(read("js/views/live-market.js"), /const DETAIL_REFRESH_MS = 15 \* 60 \* 1000;/);
+  assert.match(read("js/views/live-market.js"), /setInterval\(refreshOpenDetails, DETAIL_REFRESH_MS\)/);
+  assert.match(read("js/app.js"), /setInterval\(\(\) => \{ if \(!document\.hidden\) refreshLists\(\); \}, LISTS_REFRESH_MS\)/);
 });
 
 test("static: the three tabs, their panes and the views they mount are all wired", () => {
@@ -135,13 +162,29 @@ test("static: the three tabs, their panes and the views they mount are all wired
   assert.match(app, /onOpenIpo/); assert.match(read("js/views/live-market.js"), /openDetail:/);       // calendar -> Live market details
   assert.match(read("js/views/calendar.js"), /api\.calendar\.list/); assert.match(read("js/views/gmp-board.js"), /api\.gmp\.list/); assert.match(read("js/views/live-market.js"), /api\.market\.details/);
   assert.ok(!/window\.api/.test(read("js/views/calendar.js")), "views go through api.js only");
-  assert.match(app, /Calendar|calendar failed|could not be shown/);                                    // a tab that cannot start is isolated
+  assert.match(app, /could not be shown/);                                                             // a tab that cannot start is isolated
 });
 
-test("static: the workflow publishes site/ and schedules the build", () => {
-  const wf = fs.readFileSync(path.resolve(__dirname, "..", ".github/workflows/pages.yml"), "utf8");
-  assert.match(wf, /cron:/); assert.match(wf, /workflow_dispatch/); assert.match(wf, /node scraper\/build-data\.js/);
+test("static: the workflow — 15-minute and hourly schedule, secret sources, deploy only when something changed", () => {
+  const wf = fs.readFileSync(path.join(ROOT, ".github/workflows/pages.yml"), "utf8");
+  assert.match(wf, /cron: "2,17,32,47 4-13 \* \* \*"/); assert.match(wf, /cron: "32 14-23,0-3 \* \* \*"/); assert.match(wf, /workflow_dispatch/);
+  assert.match(wf, /BUILD_MODE: \$\{\{ github\.event_name == 'schedule' && 'auto'/);
+  assert.match(wf, /IPO_SOURCES: \$\{\{ secrets\.IPO_SOURCES \}\}/);
+  assert.match(wf, /node scraper\/build-data\.js/);
   assert.match(wf, /upload-pages-artifact@v4[\s\S]*path: site/); assert.match(wf, /deploy-pages@v4/);
+  assert.match(wf, /if: needs\.build\.outputs\.changed == 'true'/); assert.match(wf, /changed: \$\{\{ steps\.build\.outputs\.changed \}\}/);
   assert.match(wf, /pages: write/); assert.match(wf, /id-token: write/); assert.match(wf, /TZ: Asia\/Kolkata/);
-  assert.match(wf, /actions\/cache\/restore@v4[\s\S]*site\/data/); assert.match(wf, /actions\/cache\/save@v4[\s\S]*site\/data/);
+  assert.match(wf, /actions\/cache\/restore@v4[\s\S]*path: \.cache\/data/); assert.match(wf, /actions\/cache\/save@v4[\s\S]*path: \.cache\/data/);
+  assert.ok(!/path: site\/data/.test(wf), "the private snapshot is the only thing cached");
+  assert.match(wf, /if: github\.event_name == 'workflow_dispatch' && inputs\.debug/, "raw pages are only kept on request");
+});
+
+test("repo: no data-source address is written anywhere in the repository (they live in the IPO_SOURCES secret)", () => {
+  const skip = new Set(["node_modules", ".cache", "data"]);
+  const all = (function w(d) { return fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (skip.has(e.name) ? [] : e.isDirectory() ? w(path.join(d, e.name)) : [path.join(d, e.name)])); })(ROOT)
+    .filter((f) => /\.(js|json|html|css|md|yml|yaml|txt)$/.test(f) && !f.endsWith(path.join("scraper", "config", "sources.local.json")));
+  const okHost = /(^|\.)(w3\.org|github\.com|githubusercontent\.com|githubassets\.com|example\.(com|org)|localhost)$|\.test$|\.invalid$/i;
+  for (const f of all) {
+    for (const m of fs.readFileSync(f, "utf8").matchAll(/https?:\/\/([a-z0-9.-]+)/gi)) assert.ok(okHost.test(m[1]), `${path.relative(ROOT, f)} contains an address: ${m[1]}`);
+  }
 });

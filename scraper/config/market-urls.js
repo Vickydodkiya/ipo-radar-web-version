@@ -3,11 +3,12 @@
 //
 // >>> THE ONE FILE TO EDIT WHEN THE MARKET-DATA PAGES CHANGE <<<
 //
-// Every address the "Live market" feature reads, plus the wording it looks for
-// on those pages, lives here. Nothing else in the app hard-codes them. None of
-// this is ever shown in the UI — the app presents the feed simply as "Live market".
+// The wording and layout rules for the pages the "Live market", "GMP Board" and
+// "Calendar" tabs are built from. The ADDRESSES themselves are not in this
+// repository: they come from scraper/config/sources.js (the IPO_SOURCES secret).
+// None of this is ever shown on the site.
 //
-//   1. URLS      – where to read from. {slug} is the IPO's page slug,
+//   1. URLS      – the page templates. {slug} is the IPO's page slug,
 //                  e.g. "jio-platforms-ipo".
 //   2. LABELS    – the wording printed next to each value. If a label is
 //                  renamed, add the new wording to the matching list; every
@@ -21,7 +22,10 @@
 // deliberately NOT used.
 // ============================================================================
 
-const SITE = "https://www.ipoji.com";
+const SRC = require("./sources");          // the addresses (kept out of the repository)
+const SITE = SRC.site;
+const escRx = (t) => String(t).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const SITE_HOST = escRx(new URL(SITE).host.replace(/^www\./, ""));
 
 const URLS = {
   SITE,
@@ -40,7 +44,7 @@ const URLS = {
 
   // A link that looks like an IPO card on a list page. The capture group MUST be the slug.
   CARD_LINK_PATTERNS: [
-    String.raw`href="(?:https?://www\.ipoji\.com)?/(?:ipo|sme-ipo)/([a-z0-9][a-z0-9-]*)/?"`
+    `href="(?:https?://(?:www\\.)?${SITE_HOST})?/(?:ipo|sme-ipo)/([a-z0-9][a-z0-9-]*)/?"`
   ],
 
   // Links that match the pattern above but are NOT an IPO — filter / category tabs
@@ -170,7 +174,7 @@ const TUNING = {
 //   COLUMNS– header wording -> field (first matching alias wins; case-insensitive)
 // ---------------------------------------------------------------------------
 const GMP_FALLBACK = {
-  PAGES: ["https://www.investorgain.com/report/ipo-gmp-live/331/"],
+  PAGES: [SRC.gmp],
   CACHE_MS:     3 * 60 * 1000,       // reuse a good download this long
   FAIL_HOLD_MS: 60 * 1000,           // after a failure, don't hit the site again (unless the user presses Refresh)
   TIMEOUT_MS:   12000,
@@ -226,8 +230,8 @@ const IPO_CALENDAR = {
 //   API  – the JSON feed behind that page
 // ---------------------------------------------------------------------------
 const EXCHANGE_HOLIDAYS = {
-  PAGE: "https://www.nseindia.com/resources/exchange-communication-holidays",
-  API:  "https://www.nseindia.com/api/holiday-master?type=trading",
+  PAGE: SRC.holidayPage,
+  API:  SRC.holidayApi,
   // Segment keys of the JSON feed to read, first one present wins. "CM" = capital market (equities).
   SEGMENTS: ["CM"],
   EXCHANGE: "NSE",
