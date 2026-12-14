@@ -167,7 +167,7 @@ test("static: the three tabs, their panes and the views they mount are all wired
 
 test("static: the workflow — 15-minute and hourly schedule, secret sources, deploy only when something changed", () => {
   const wf = fs.readFileSync(path.join(ROOT, ".github/workflows/pages.yml"), "utf8");
-  assert.match(wf, /cron: "2,17,32,47 4-13 \* \* \*"/); assert.match(wf, /cron: "32 14-23,0-3 \* \* \*"/); assert.match(wf, /workflow_dispatch/);
+  assert.match(wf, /cron: "2,17,32,47 4-14 \* \* \*"/); assert.match(wf, /cron: "32 15-23,0-3 \* \* \*"/); assert.match(wf, /workflow_dispatch/);
   assert.match(wf, /BUILD_MODE: \$\{\{ github\.event_name == 'schedule' && 'auto'/);
   assert.match(wf, /IPO_SOURCES: \$\{\{ secrets\.IPO_SOURCES \}\}/);
   assert.match(wf, /node scraper\/build-data\.js/);

@@ -68,7 +68,8 @@ const TUNE = {
   CALENDAR_EXTRA_DETAILS: 30, // extra IPOs seen only in the calendar (so "open details" works there too)
   CALENDAR_KEEP_MS: 6 * 3600 * 1000,   // keep the last good calendar this long when its page cannot be read
   HOLD_MS: 30 * 60 * 1000,    // a one-shot run never needs the services' short in-memory cache / retry hold
-  FULL_EVERY_MS: 55 * 60 * 1000   // "auto": a full run when the last one is at least this old (the schedule ticks every 15 min)
+  FULL_EVERY_MS: 55 * 60 * 1000,   // "auto": a full run when the last one is at least this old (the schedule ticks every 15 min)
+  HOLIDAY_REFRESH_MS: 30 * 24 * 3600 * 1000 // NSE/BSE holiday calendar: sync once a month, not on every full build
 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -164,6 +165,7 @@ async function build({ rawDir, plan = "full", fetchImpl, now = () => new Date(),
   };
   const usable = (j) => j && !j.unavailable;
   const iso = () => now().toISOString();
+  const requestedAuto = plan === "auto";
 
   if (plan === "auto") plan = decidePlan({ manifest: prev.manifest, market: prev.market, at: startedAt });
 
@@ -193,8 +195,17 @@ async function build({ rawDir, plan = "full", fetchImpl, now = () => new Date(),
   }
 
   // ---- 1. exchange holidays ------------------------------------------------
+  // Automatic/full builds do not need to download the exchange calendar every hour.
+  // Reuse the private snapshot for 30 days; manual runs and push runs always refresh it.
   let holidays;
-  try {
+  const holidaySyncAt = usable(prev.holidays) ? (prev.holidays.lastSyncAt || "") : "";
+  const holidayAge = holidaySyncAt ? startedAt.getTime() - new Date(holidaySyncAt).getTime() : Infinity;
+  const holidayDue = !requestedAuto || !usable(prev.holidays) || !Number.isFinite(holidayAge) || holidayAge >= TUNE.HOLIDAY_REFRESH_MS;
+
+  if (!holidayDue) {
+    holidays = prev.holidays;
+    feeds.holidays = { ok: !prev.holidays.stale, stale: !!prev.holidays.stale, at: prev.holidays.lastSyncAt || "", count: prev.holidays.count || 0, ...(prev.holidays.stale ? { error: prev.holidays.lastError || "Showing the last saved holiday calendar." } : {}) };
+  } else try {
     const r = await exchangeHolidays.fetchExchangeHolidays({ fetchImpl });
     const years = [...new Set(r.rows.map((x) => x.year))].sort();
     holidays = { schema: SCHEMA, count: r.rows.length, years, exchange: CFG.EXCHANGE_HOLIDAYS.EXCHANGE, lastSyncAt: iso(), lastOk: true, lastError: "", via: r.via, stale: false, rows: r.rows };

@@ -20,10 +20,11 @@ on:
   push:
     branches: [main, master]
   schedule:
-    # UTC. 04:00–13:59 UTC = 09:30–19:29 IST: every 15 minutes (off the :00/:30 marks, which GitHub delays most)
-    - cron: "2,17,32,47 4-13 * * *"
-    # the rest of the day: hourly
-    - cron: "32 14-23,0-3 * * *"
+    # UTC. 04:00–14:59 UTC = 09:30–20:29 IST: every 15 minutes.
+    # This covers the full Indian market window; GitHub may delay scheduled jobs.
+    - cron: "2,17,32,47 4-14 * * *"
+    # the rest of the day: once each hour
+    - cron: "32 15-23,0-3 * * *"
   workflow_dispatch:
     inputs:
       mode:

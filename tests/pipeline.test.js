@@ -143,7 +143,7 @@ test("publicMsg: no source host names, no machine paths, points at this repo's c
 });
 
 test("the build runs in India time whatever the machine's time zone is (a GitHub runner is UTC)", () => {
-  const r = spawnSync(process.execPath, ["-e", "delete process.env.TZ; require('./scraper/build-data'); console.log(process.env.TZ, new Date(2026, 9, 14).getTimezoneOffset())"], { cwd: ROOT, encoding: "utf8" });
+  const r = spawnSync(process.execPath, ["-e", "delete process.env.TZ; require('./scraper/build-data'); console.log(process.env.TZ, new Date(2026, 9, 14).getTimezoneOffset())"], { cwd: ROOT, encoding: "utf8", env: { ...process.env, NO_COLOR: "1", FORCE_COLOR: "0" } });
   assert.strictEqual(r.stdout.trim(), "Asia/Kolkata -330", r.stderr);
 });
 
@@ -253,4 +253,23 @@ test("decidePlan / openToday / istDate", () => {
     { marketId: "Bad Slug!", openDate: "2026-10-14", closeDate: "2026-10-14" }
   ];
   assert.deepStrictEqual(openToday(rows, "2026-10-14"), ["a-ipo", "b-ipo", "e-ipo"]);
+});
+
+test("automatic full builds reuse the NSE holiday calendar for 30 days", async () => {
+  const out = tmp();
+  let holidayCalls = 0;
+  const fetchWithCount = async (url, options) => {
+    if (String(url) === CFG.EXCHANGE_HOLIDAYS.API || String(url) === CFG.EXCHANGE_HOLIDAYS.PAGE) holidayCalls++;
+    return demoFetch(url, options);
+  };
+
+  await run(out, fetchWithCount, { plan: "full", ms: 0 });
+  const callsAfterFirst = holidayCalls;
+  assert.ok(callsAfterFirst > 0, "the first full build downloads holidays");
+
+  await run(out, fetchWithCount, { plan: "auto", ms: 10 * 24 * 3600 * 1000 });
+  assert.strictEqual(holidayCalls, callsAfterFirst, "scheduled runs reuse holidays inside 30 days");
+
+  await run(out, fetchWithCount, { plan: "auto", ms: 31 * 24 * 3600 * 1000 });
+  assert.ok(holidayCalls > callsAfterFirst, "the holiday calendar is downloaded again after 30 days");
 });

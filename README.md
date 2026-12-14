@@ -32,6 +32,7 @@ GitHub Actions                                          GitHub Pages
 |---|---|
 | **Subscription and GMP history of IPOs that are open today** | every **15 minutes**, 09:30–19:20 IST |
 | **Everything else** — Live market list, GMP Board, Calendar, all other IPO details | every **hour** |
+| **NSE/BSE exchange holiday calendar** | once every **30 days** in scheduled runs; manual and code pushes refresh it immediately |
 | The open page | re-reads the open IPO's details every **15 minutes**, and the three lists every **hour**, while it is on screen |
 
 A static site cannot know whether anyone is looking at it, so the 15-minute run is kept light instead: it only touches IPOs whose bidding is open today, and when none is open it does nothing at all (no request, no deployment). Pressing **Refresh** in a tab, or **Refresh data** in a details window, loads the newest published data at once.
