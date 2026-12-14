@@ -17,7 +17,7 @@ const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), "ipo-radar-"));
 const J = (dir, f) => JSON.parse(fs.readFileSync(path.join(dir, f), "utf8"));
 const quiet = () => {};
 const MIN = 60 * 1000;
-const run = (raw, fetchImpl = demoFetch, { plan = "full", ms = 0 } = {}) => build({ rawDir: raw, plan, fetchImpl, now: () => new Date(DEMO_NOW.getTime() + ms), log: quiet, mode: "demo" });
+const run = (raw, fetchImpl = demoFetch, { plan = "full", ms = 0, refreshHolidays = true } = {}) => build({ rawDir: raw, plan, fetchImpl, now: () => new Date(DEMO_NOW.getTime() + ms), log: quiet, mode: "demo", refreshHolidays });
 const resp = (body, status = 200) => ({ ok: status < 400, status, headers: { get: () => null, getSetCookie: () => [] }, text: async () => body, json: async () => JSON.parse(body) });
 const withFailures = (pred) => async (url, o) => (pred(String(url)) ? (() => { throw new Error("getaddrinfo ENOTFOUND www.sampleipo.test"); })() : demoFetch(url, o));
 const allFiles = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? allFiles(path.join(dir, e.name)) : [path.join(dir, e.name)]));
@@ -255,7 +255,7 @@ test("decidePlan / openToday / istDate", () => {
   assert.deepStrictEqual(openToday(rows, "2026-10-14"), ["a-ipo", "b-ipo", "e-ipo"]);
 });
 
-test("automatic full builds reuse the NSE holiday calendar for 30 days", async () => {
+test("exchange holidays refresh only on manual builds", async () => {
   const out = tmp();
   let holidayCalls = 0;
   const fetchWithCount = async (url, options) => {
@@ -263,13 +263,9 @@ test("automatic full builds reuse the NSE holiday calendar for 30 days", async (
     return demoFetch(url, options);
   };
 
-  await run(out, fetchWithCount, { plan: "full", ms: 0 });
-  const callsAfterFirst = holidayCalls;
-  assert.ok(callsAfterFirst > 0, "the first full build downloads holidays");
-
-  await run(out, fetchWithCount, { plan: "auto", ms: 10 * 24 * 3600 * 1000 });
-  assert.strictEqual(holidayCalls, callsAfterFirst, "scheduled runs reuse holidays inside 30 days");
-
-  await run(out, fetchWithCount, { plan: "auto", ms: 31 * 24 * 3600 * 1000 });
-  assert.ok(holidayCalls > callsAfterFirst, "the holiday calendar is downloaded again after 30 days");
+  await run(out, fetchWithCount, { plan: "full", refreshHolidays: true });
+  const callsAfterManual = holidayCalls;
+  assert.ok(callsAfterManual > 0);
+  await run(out, fetchWithCount, { plan: "full", refreshHolidays: false, ms: 24 * 3600 * MIN });
+  assert.strictEqual(holidayCalls, callsAfterManual);
 });

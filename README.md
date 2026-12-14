@@ -30,18 +30,10 @@ GitHub Actions                                          GitHub Pages
 
 | What | How often |
 |---|---|
-| **Subscription and GMP history of IPOs that are open today** | every **15 minutes**, 09:30–19:20 IST |
-| **Everything else** — Live market list, GMP Board, Calendar, all other IPO details | every **hour** |
-| **NSE/BSE exchange holiday calendar** | once every **30 days** in scheduled runs; manual and code pushes refresh it immediately |
+| **Subscription and GMP history of IPOs that are open today** | every **hour** in the unified full build |
+| **Live market list, GMP Board, Calendar, and all IPO details** | every **hour** |
+| **NSE/BSE exchange holiday calendar** | manual workflow runs only; scheduled and code-push builds preserve the last saved calendar |
 | The open page | re-reads the open IPO's details every **15 minutes**, and the three lists every **hour**, while it is on screen |
-
-A static site cannot know whether anyone is looking at it, so the 15-minute run is kept light instead: it only touches IPOs whose bidding is open today, and when none is open it does nothing at all (no request, no deployment). Pressing **Refresh** in a tab, or **Refresh data** in a details window, loads the newest published data at once.
-
-### What visitors can see
-
-The files the site serves contain only what the pages draw: no feed names, no error texts, no parser notes, no addresses. IPO ids are opaque (a keyed hash, so no file name mirrors the data sources' own links), every text is scrubbed of source names, and before each publish the finished files **and the pages** are scanned — if anything still names a source, the publish stops and the site keeps its previous data.
-
-The three data addresses are **not in this repository either**. They live in one repository secret, `IPO_SOURCES`, and GitHub hides them in workflow logs. A public repository therefore shows no sign of where the data comes from.
 
 ---
 
@@ -68,7 +60,7 @@ npm run demo        # sample data, fully offline, served on http://localhost:808
 npm test            # 122 tests: parsers, build, public files, pages, workflow
 ```
 
-With real data on your own computer: save the same JSON as `scraper/config/sources.local.json` (git-ignored), then `npm run build:data` (add `-- --mode fast` for the 15-minute kind of run) and `npm run serve`.
+With real data on your own computer: save the same JSON as `scraper/config/sources.local.json` (git-ignored), then `npm run build:data` and `npm run serve`.
 
 ---
 
@@ -76,7 +68,7 @@ With real data on your own computer: save the same JSON as `scraper/config/sourc
 
 | What | Where |
 |---|---|
-| Schedule | the two `cron:` lines in `.github/workflows/pages.yml` (UTC) |
+| Schedule | the `cron:` line in `.github/workflows/pages.yml` (UTC) |
 | Page refresh intervals | `LISTS_REFRESH_MS` in `site/js/app.js`, `DETAIL_REFRESH_MS` in `site/js/views/live-market.js` |
 | How old the lists may get before a 15-minute run becomes a full one | `FULL_EVERY_MS` in `scraper/build-data.js` |
 | Page wording / layout rules of the sources | `scraper/config/market-urls.js` |

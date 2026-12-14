@@ -2,13 +2,10 @@
 #
 # Collects the data (scraper/build-data.js) and publishes site/ to GitHub Pages.
 #
-#   every 15 min, 09:30–19:20 IST   "auto" run: the IPOs that are open today get fresh subscription / GMP details;
-#                                    once an hour (when the last full run is 55+ min old) it is a FULL run instead:
-#                                    holidays, GMP board, Live market list, calendar and every IPO's details.
-#                                    With no IPO open, a 15-minute run does nothing and deploys nothing.
-#   hourly, the rest of the day      "auto" run (always a full one, no IPO is open then)
-#   on every push to main/master     full run
-#   on demand                        Actions tab → "Update data and deploy" → Run workflow (full or fast)
+#   every hour                     "full" run: holidays are preserved; all Live market, GMP, calendar
+#                                  and IPO details are refreshed together once per hour.
+#   on every push to main/master   full run (holidays are not downloaded)
+#   on demand                      Actions tab → "Update data and deploy" → Run workflow (full; refreshes holidays)
 #
 # One-time settings (see README):
 #   * Settings → Pages → Build and deployment → Source = "GitHub Actions"
@@ -20,11 +17,8 @@ on:
   push:
     branches: [main, master]
   schedule:
-    # UTC. 04:00–14:59 UTC = 09:30–20:29 IST: every 15 minutes.
-    # This covers the full Indian market window; GitHub may delay scheduled jobs.
-    - cron: "2,17,32,47 4-14 * * *"
-    # the rest of the day: once each hour
-    - cron: "32 15-23,0-3 * * *"
+    # One stable hourly cadence. UTC 32nd minute avoids collisions with the previous 15-minute schedule.
+    - cron: "32 * * * *"
   workflow_dispatch:
     inputs:
       mode:
@@ -69,8 +63,8 @@ jobs:
         if: github.event_name == 'push'
         run: npm test
 
-      # The private snapshot of the last run (never published). A source that is down for a while then keeps
-      # showing its last good data, and a 15-minute run only has to refresh the IPOs that are open.
+      # The private snapshot of the last run (never published). A source that is down for a while keeps
+      # showing its last good data; every scheduled run refreshes the complete data set once per hour.
       - name: Restore the previous snapshot
         uses: actions/cache/restore@v4
         with:
@@ -84,7 +78,8 @@ jobs:
         env:
           IPO_SOURCES: ${{ secrets.IPO_SOURCES }}
           IPO_ID_SALT: ${{ secrets.IPO_ID_SALT }}          # optional
-          BUILD_MODE: ${{ github.event_name == 'schedule' && 'auto' || inputs.mode || 'full' }}
+          BUILD_MODE: ${{ github.event_name == 'schedule' && 'full' || inputs.mode || 'full' }}
+          HOLIDAY_SYNC: ${{ github.event_name == 'workflow_dispatch' && 'true' || 'false' }}
         run: node scraper/build-data.js
 
       - name: Save the snapshot for the next run
