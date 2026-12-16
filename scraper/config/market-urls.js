@@ -4,8 +4,8 @@
 // >>> THE ONE FILE TO EDIT WHEN THE MARKET-DATA PAGES CHANGE <<<
 //
 // The wording and layout rules for the pages the "Live market", "GMP Board" and
-// "Calendar" tabs are built from. The ADDRESSES themselves are not in this
-// repository: they come from scraper/config/sources.js (the IPO_SOURCES secret).
+// "Calendar" tabs are built from. The ADDRESSES themselves are in
+// scraper/config/sources.js (optionally the IPO_SOURCES secret).
 // None of this is ever shown on the site.
 //
 //   1. URLS      – the page templates. {slug} is the IPO's page slug,
@@ -22,7 +22,7 @@
 // deliberately NOT used.
 // ============================================================================
 
-const SRC = require("./sources");          // the addresses (kept out of the repository)
+const SRC = require("./sources");          // the addresses
 const SITE = SRC.site;
 const escRx = (t) => String(t).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const SITE_HOST = escRx(new URL(SITE).host.replace(/^www\./, ""));

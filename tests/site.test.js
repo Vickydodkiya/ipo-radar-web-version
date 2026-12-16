@@ -146,8 +146,8 @@ test("static: the page shows no data-status chip or panel, no page footer and no
   for (const css of ["styles/app.css", "styles/feed.css"]) assert.ok(!/status-panel|chip-status|site-foot|lm-foot-note|lm-gmp-src|lm-hol\b/.test(read(css)), `${css} still styles a removed element`);
 });
 
-test("static: refresh timing — lists once an hour, the open IPO's details every 15 minutes", () => {
-  assert.match(read("js/app.js"), /const LISTS_REFRESH_MS = 60 \* 60 \* 1000;/);
+test("static: refresh timing — the lists and the open IPO's details every 15 minutes", () => {
+  assert.match(read("js/app.js"), /const LISTS_REFRESH_MS = 15 \* 60 \* 1000;/);
   assert.match(read("js/views/live-market.js"), /const DETAIL_REFRESH_MS = 15 \* 60 \* 1000;/);
   assert.match(read("js/views/live-market.js"), /setInterval\(refreshOpenDetails, DETAIL_REFRESH_MS\)/);
   assert.match(read("js/app.js"), /setInterval\(\(\) => \{ if \(!document\.hidden\) refreshLists\(\); \}, LISTS_REFRESH_MS\)/);
@@ -165,26 +165,61 @@ test("static: the three tabs, their panes and the views they mount are all wired
   assert.match(app, /could not be shown/);                                                             // a tab that cannot start is isolated
 });
 
-test("static: the workflow — unified hourly schedule, secret sources, deploy only when something changed", () => {
+test("static: the workflow — schedule, one-run-at-a-time, time limits, deploy only when something changed", () => {
   const wf = fs.readFileSync(path.join(ROOT, ".github/workflows/pages.yml"), "utf8");
-  assert.match(wf, /cron: "32 \* \* \* \*"/); assert.doesNotMatch(wf, /2,17,32,47|15-23,0-3/); assert.match(wf, /workflow_dispatch/);
-  assert.match(wf, /BUILD_MODE: \$\{\{ github\.event_name == 'schedule' && 'full'/);
-  assert.match(wf, /HOLIDAY_SYNC: \$\{\{ github\.event_name == 'workflow_dispatch' && 'true'/);
-  assert.match(wf, /IPO_SOURCES: \$\{\{ secrets\.IPO_SOURCES \}\}/);
+  assert.match(wf, /cron: "7,22,37,52 3-17 \* \* \*"/); assert.match(wf, /cron: "17 18-23,0-2 \* \* \*"/); assert.match(wf, /workflow_dispatch/);
+  assert.match(wf, /options: \[full, fast, auto\]/, "an outside timer can start the same 'auto' run as the schedule");
+  assert.match(wf, /BUILD_MODE: \$\{\{ github\.event_name == 'schedule' && 'auto' \|\| inputs\.mode \|\| 'full' \}\}/);
+  assert.match(wf, /IPO_SOURCES: \$\{\{ secrets\.IPO_SOURCES \}\}\s+# optional/, "the secret is optional");
   assert.match(wf, /node scraper\/build-data\.js/);
   assert.match(wf, /upload-pages-artifact@v4[\s\S]*path: site/); assert.match(wf, /deploy-pages@v4/);
   assert.match(wf, /if: needs\.build\.outputs\.changed == 'true'/); assert.match(wf, /changed: \$\{\{ steps\.build\.outputs\.changed \}\}/);
   assert.match(wf, /pages: write/); assert.match(wf, /id-token: write/); assert.match(wf, /TZ: Asia\/Kolkata/);
   assert.match(wf, /actions\/cache\/restore@v4[\s\S]*path: \.cache\/data/); assert.match(wf, /actions\/cache\/save@v4[\s\S]*path: \.cache\/data/);
   assert.ok(!/path: site\/data/.test(wf), "the private snapshot is the only thing cached");
-  assert.match(wf, /if: github\.event_name == 'workflow_dispatch' && inputs\.debug/, "raw pages are only kept on request");
+  assert.match(wf, /if: always\(\) && github\.event_name == 'workflow_dispatch' && inputs\.debug/, "raw pages are only kept on request");
 });
 
-test("repo: no data-source address is written anywhere in the repository (they live in the IPO_SOURCES secret)", () => {
+test("workflow: runs never pile up — one at a time, newest waiting run wins, every run shorter than the 15-minute tick", () => {
+  const wf = fs.readFileSync(path.join(ROOT, ".github/workflows/pages.yml"), "utf8");
+  assert.match(wf, /concurrency:\s+group: pages\s+cancel-in-progress: false/, "queue behind the run in progress, never cancel it mid-deploy");
+  const job = Number((wf.match(/build:\s+runs-on: ubuntu-latest\s+timeout-minutes: (\d+)/) || [])[1]);
+  const step = Number((wf.match(/id: build\s+timeout-minutes: (\d+)/) || [])[1]);
+  const dep = Number((wf.match(/deploy:[\s\S]*?timeout-minutes: (\d+)/) || [])[1]);
+  const { TUNE } = require("../scraper/build-data");
+  assert.ok(job > 0 && job < 15, `build job limit ${job} min`); assert.ok(step > 0 && step < job, `build step limit ${step} min`); assert.ok(dep > 0 && dep <= 10, `deploy limit ${dep} min`);
+  assert.ok(TUNE.BUDGET_MS < step * 60000 && TUNE.FAST_BUDGET_MS <= TUNE.BUDGET_MS, "the data build stops by itself before the step limit would cut it off");
+  assert.ok(!/^[^#\n]*cancel-in-progress: true/m.test(wf), "never cancel the run in progress (a run that every next tick cancels never finishes)");
+});
+
+// Regression guard: an edit once turned the schedule into ONE hourly line and the 15-minute refresh silently disappeared.
+test("workflow schedule (checked in Indian time): every 15 min through the day, hourly overnight, no tick on a round time, lines never collide", () => {
+  const wf = fs.readFileSync(path.join(ROOT, ".github/workflows/pages.yml"), "utf8");
+  const crons = [...wf.matchAll(/^\s*-\s*cron:\s*"([^"]+)"/gm)].map((m) => m[1]);
+  assert.ok(crons.length >= 2, "a 15-minute line and an hourly line");
+  assert.ok(!/timezone:/.test(wf), "cron times are UTC (India has no daylight saving: IST = UTC + 5:30)");
+  const field = (txt, max) => { const out = new Set(); for (const part of txt.split(",")) { const [a, b] = part.split("-").map(Number); for (let i = a; i <= (b === undefined ? a : b); i++) out.add(i); } assert.ok([...out].every((n) => n >= 0 && n <= max), txt); return out; };
+  const utc = new Set();                                                 // minute-of-day, UTC
+  for (const c of crons) {
+    const [mi, h, dom, mon, dow] = c.split(/\s+/);
+    assert.deepStrictEqual([dom, mon, dow], ["*", "*", "*"], "every day");
+    for (const hh of field(h, 23)) for (const mm of field(mi, 59)) utc.add(hh * 60 + mm);
+  }
+  assert.ok([...utc].every((t) => ![0, 15, 30, 45].includes(t % 60)), "no run starts on :00 / :15 / :30 / :45 UTC");
+  const ist = [...utc].map((t) => (t + 330) % 1440).sort((a, b) => a - b);   // minute-of-day, IST
+  const gapAfter = (m) => { const next = ist.find((t) => t >= m); return (next === undefined ? ist[0] + 1440 : next) - m; };
+  const worst = (from, to) => { let g = 0; for (let m = from; m <= to; m++) g = Math.max(g, gapAfter(m)); return g; };
+  assert.ok(worst(9 * 60, 23 * 60) <= 15, "09:00-23:00 IST: a run at least every 15 minutes");
+  assert.ok(worst(0, 1439) <= 60, "never more than an hour without a run");
+  const gaps = ist.map((t, i) => (ist[(i + 1) % ist.length] - t + 1440) % 1440 || 1440);
+  assert.ok(Math.min(...gaps) >= 15, `two scheduled runs are never closer than 15 minutes (closest: ${Math.min(...gaps)})`);
+});
+
+test("repo: the data addresses are written in ONE file (scraper/config/sources.js) and nowhere else", () => {
   const skip = new Set(["node_modules", ".cache", "data"]);
   const all = (function w(d) { return fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (skip.has(e.name) ? [] : e.isDirectory() ? w(path.join(d, e.name)) : [path.join(d, e.name)])); })(ROOT)
-    .filter((f) => /\.(js|json|html|css|md|yml|yaml|txt)$/.test(f) && !f.endsWith(path.join("scraper", "config", "sources.local.json")));
-  const okHost = /(^|\.)(w3\.org|github\.com|githubusercontent\.com|githubassets\.com|example\.(com|org)|localhost)$|\.test$|\.invalid$/i;
+    .filter((f) => /\.(js|json|html|css|md|yml|yaml|txt)$/.test(f) && !f.endsWith(path.join("scraper", "config", "sources.local.json")) && !f.endsWith(path.join("scraper", "config", "sources.js")));
+  const okHost = /(^|\.)(w3\.org|github\.com|githubusercontent\.com|githubassets\.com|docs\.github\.com|example\.(com|org)|localhost)$|\.test$|\.invalid$/i;
   for (const f of all) {
     for (const m of fs.readFileSync(f, "utf8").matchAll(/https?:\/\/([a-z0-9.-]+)/gi)) assert.ok(okHost.test(m[1]), `${path.relative(ROOT, f)} contains an address: ${m[1]}`);
   }

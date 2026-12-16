@@ -13,11 +13,18 @@
 //   2. PUBLISH  -> site/data/ (scraper/publish.js): only what the pages draw, with opaque IPO ids and no
 //                  trace of where anything came from.
 //
-// Two kinds of run:
-//   full   everything: holidays, GMP table, Live market list, calendar and every IPO's details   (hourly)
-//   fast   only the details (subscription, GMP history …) of IPOs whose bidding is open today    (every 15 min)
-//   auto   "full" when the last full run is older than FULL_EVERY_MS (or there is none), else "fast".
-//          A fast run with no open IPO does nothing at all (nothing is published, nothing is deployed).
+// Kinds of run (what the schedule asks for is "auto"):
+//   full   everything: holidays, GMP table, Live market list, calendar and every IPO's details
+//   fast   only the details (subscription, GMP history …) of IPOs whose bidding is open today
+//   auto   decides on every tick (see decidePlan):
+//            full  when the last full run is 50+ min old, there is none, or a new Indian day has begun
+//            skip  when the last build is under 4 min old (a delayed tick released together with the previous one)
+//            fast  otherwise
+//          A fast run with no open IPO, and a skipped one, change nothing: nothing is published, nothing is deployed.
+//
+// Time: no run works longer than BUDGET_MS (full) / FAST_BUDGET_MS (fast). A run that outlives the 15-minute tick
+// makes the next ones queue up behind it, so past the budget nothing new is requested; what is read is published and
+// the rest keeps its last good copy.
 //
 // Safety rules (same spirit as the desktop app):
 //   * a feed that fails keeps its LAST GOOD snapshot, marked stale — it never blanks the site;
@@ -68,8 +75,11 @@ const TUNE = {
   CALENDAR_EXTRA_DETAILS: 30, // extra IPOs seen only in the calendar (so "open details" works there too)
   CALENDAR_KEEP_MS: 6 * 3600 * 1000,   // keep the last good calendar this long when its page cannot be read
   HOLD_MS: 30 * 60 * 1000,    // a one-shot run never needs the services' short in-memory cache / retry hold
-  FULL_EVERY_MS: 55 * 60 * 1000    // compatibility threshold for legacy "auto" mode
-};
+  FULL_EVERY_MS: 50 * 60 * 1000,  // "auto": a full run when the last one is at least this old (the schedule ticks every 15 min; a late or dropped tick must not skip the hour)
+  MIN_GAP_MS: 4 * 60 * 1000,      // "auto": ticks that GitHub delayed and then released together are collapsed into one run (the later ones find fresh data and stop)
+  BUDGET_MS: 6 * 60 * 1000,       // a full run never works longer than this ...
+  FAST_BUDGET_MS: 3 * 60 * 1000   // ... a fast one never longer than this. Past it nothing new is requested: what is already read is published, the rest keeps its last copy.
+};                                // (a run that outlives the 15-minute tick is what makes runs queue up behind each other)
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -107,16 +117,33 @@ function openToday(rows, today) {
   return [...new Set(out)];
 }
 
-/** "auto": a full run when there is no previous full run, or the last one is old enough; otherwise a fast run. */
+/**
+ * "auto" — what the schedule asks for on each tick:
+ *   full  no previous full run, the last one is old enough, or a new Indian day has begun (everything is re-read once, so
+ *         "open today" is never worked out from yesterday's list)
+ *   skip  the last build is only minutes old: this tick was delayed and released together with the previous one
+ *   fast  otherwise
+ */
 function decidePlan({ manifest, market, at }) {
   if (!manifest || !manifest.mainAt || !market || market.unavailable) return "full";
-  const age = at.getTime() - new Date(manifest.mainAt).getTime();
-  return Number.isFinite(age) && age >= 0 && age < TUNE.FULL_EVERY_MS ? "fast" : "full";
+  const now = at.getTime(), main = new Date(manifest.mainAt).getTime(), last = new Date(manifest.generatedAt || manifest.mainAt).getTime();
+  if (!Number.isFinite(main) || now - main < 0) return "full";                                    // unreadable, or a clock that went backwards
+  if (istDate(new Date(main)) !== istDate(at)) return "full";                                      // the Indian day changed since the last full run
+  if (now - main >= TUNE.FULL_EVERY_MS) return "full";
+  if (Number.isFinite(last) && now - last >= 0 && now - last < TUNE.MIN_GAP_MS) return "skip";
+  return "fast";
+}
+
+// Every request of a run goes through this: once the run's time is used up nothing new is requested (the services then
+// fall back to the last good copy, exactly as when a source is down).
+function budgeted(fetchImpl, deadline) {
+  const base = fetchImpl || require("./services/net-fetch").defaultFetch;
+  return (url, opts) => Date.now() > deadline ? Promise.reject(new Error("The time allowed for this run is used up.")) : base(url, opts);
 }
 
 // Reads (or re-reads) the details of the given IPOs into <rawDir>/details. Finished IPOs are reused for a day.
-async function refreshDetails({ todo, market, detailsDir, mode }) {
-  const stat = { total: todo.length, refreshed: 0, kept: 0, failed: 0, missing: 0 };
+async function refreshDetails({ todo, market, detailsDir, mode, deadline = Infinity }) {
+  const stat = { total: todo.length, refreshed: 0, kept: 0, failed: 0, missing: 0, skipped: 0 };
   const failures = [];
   await pool(todo, TUNE.CONCURRENCY, async ({ slug, status }) => {
     const file = path.join(detailsDir, slug + ".json");
@@ -124,6 +151,7 @@ async function refreshDetails({ todo, market, detailsDir, mode }) {
     const age = old && old.fetchedAt ? Date.now() - new Date(old.fetchedAt).getTime() : Infinity;
     // finished IPOs hardly change: reuse a recent copy
     if (old && (status === "Listed" || old.status === "Listed") && age < TUNE.LISTED_REFRESH_MS) { stat.kept++; return; }
+    if (Date.now() > deadline) { stat.skipped++; if (old) stat.kept++; else stat.missing++; return; }     // out of time: keep the last copy
     try {
       const d = await market.details(slug, { force: true });
       writeJson(file, { schema: SCHEMA, ...d, warnings: (d.warnings || []).map(publicMsg) });
@@ -143,7 +171,7 @@ async function refreshDetails({ todo, market, detailsDir, mode }) {
 }
 
 // ---------------------------------------------------------------- the build (private snapshot)
-async function build({ rawDir, plan = "full", fetchImpl, now = () => new Date(), debugDir, log = console.log, mode = "live", refreshHolidays = true } = {}) {
+async function build({ rawDir, plan = "full", fetchImpl, now = () => new Date(), debugDir, log = console.log, mode = "live" } = {}) {
   if (!rawDir) throw new Error("rawDir is required");
   const t0 = Date.now();
   const startedAt = now();
@@ -166,6 +194,13 @@ async function build({ rawDir, plan = "full", fetchImpl, now = () => new Date(),
   const iso = () => now().toISOString();
 
   if (plan === "auto") plan = decidePlan({ manifest: prev.manifest, market: prev.market, at: startedAt });
+  if (plan === "fast" && !(prev.manifest && prev.market)) plan = "full";       // nothing to refresh on top of: do everything
+  if (plan === "skip") {
+    log("[build] the last build is only minutes old (a delayed tick released together with the previous one) — nothing to do");
+    return { manifest: prev.manifest, plan: "skip", changed: false, startedAt: startedAt.toISOString() };
+  }
+  const deadline = t0 + (plan === "fast" ? TUNE.FAST_BUDGET_MS : TUNE.BUDGET_MS);
+  fetchImpl = budgeted(fetchImpl, deadline);
 
   // ---- FAST: only the IPOs whose bidding is open today ---------------------------------------------------------
   if (plan === "fast") {
@@ -177,7 +212,7 @@ async function build({ rawDir, plan = "full", fetchImpl, now = () => new Date(),
     const holidayDates = usable(prev.holidays) ? prev.holidays.rows.map((r) => r.date) : [];
     const gmpService = gmpBackup.createService({ fetchImpl, now, debugDir });
     const market = marketData.createService({ db: null, settings: null, fetchImpl, now, debugDir, gmpFallback: gmpService, holidaySource: async () => holidayDates });
-    const { stat, failures } = await refreshDetails({ todo: open.map((slug) => ({ slug, status: "Open" })), market, detailsDir, mode });
+    const { stat, failures } = await refreshDetails({ todo: open.map((slug) => ({ slug, status: "Open" })), market, detailsDir, mode, deadline });
     if (!stat.refreshed) {
       log(`[build] fast run: ${stat.failed} of ${stat.total} open IPO(s) could not be read — nothing new to publish`);
       return { manifest: prev.manifest, plan: "fast", changed: false, startedAt: startedAt.toISOString(), failures };
@@ -193,17 +228,8 @@ async function build({ rawDir, plan = "full", fetchImpl, now = () => new Date(),
   }
 
   // ---- 1. exchange holidays ------------------------------------------------
-  // Holiday synchronization is manual-only. Scheduled and push builds reuse the last snapshot.
   let holidays;
-  if (!refreshHolidays) {
-    if (usable(prev.holidays)) {
-      holidays = prev.holidays;
-      feeds.holidays = { ok: !prev.holidays.stale, stale: !!prev.holidays.stale, at: prev.holidays.lastSyncAt || "", count: prev.holidays.count || 0, ...(prev.holidays.stale ? { error: prev.holidays.lastError || "Showing the last saved holiday calendar." } : {}) };
-    } else {
-      holidays = { schema: SCHEMA, count: 0, years: [], exchange: CFG.EXCHANGE_HOLIDAYS.EXCHANGE, lastSyncAt: "", lastOk: true, lastError: "", via: "", stale: false, rows: [] };
-      feeds.holidays = { ok: true, stale: false, at: "", count: 0 };
-    }
-  } else try {
+  try {
     const r = await exchangeHolidays.fetchExchangeHolidays({ fetchImpl });
     const years = [...new Set(r.rows.map((x) => x.year))].sort();
     holidays = { schema: SCHEMA, count: r.rows.length, years, exchange: CFG.EXCHANGE_HOLIDAYS.EXCHANGE, lastSyncAt: iso(), lastOk: true, lastError: "", via: r.via, stale: false, rows: r.rows };
@@ -308,15 +334,18 @@ async function build({ rawDir, plan = "full", fetchImpl, now = () => new Date(),
     if (ev && ev.kind !== "holiday" && safeSlug(s) && !seen.has(s)) { seen.add(s); extraFromCalendar.push({ slug: s, status: "" }); }
   }
   wanted.push(...extraFromCalendar.slice(0, TUNE.CALENDAR_EXTRA_DETAILS));
-  const todo = wanted.slice(0, TUNE.MAX_DETAILS);
+  // Open IPOs first, finished ones last: if time runs out, it is the ones nobody is watching that keep their last copy.
+  const rank = (x) => (x.status === "Open" ? 0 : x.status === "Listed" ? 2 : 1);
+  const todo = wanted.slice(0, TUNE.MAX_DETAILS).map((x, i) => ({ x, i })).sort((a, b) => rank(a.x) - rank(b.x) || a.i - b.i).map((o) => o.x);
 
-  const { stat, failures } = await refreshDetails({ todo, market, detailsDir, mode });
+  const { stat, failures } = await refreshDetails({ todo, market, detailsDir, mode, deadline });
   // drop details of IPOs that are no longer wanted anywhere (keeps the site small)
   try {
     const keep = new Set(todo.map((x) => x.slug + ".json"));
     for (const f of fs.readdirSync(detailsDir)) if (f.endsWith(".json") && !keep.has(f)) fs.unlinkSync(path.join(detailsDir, f));
   } catch (_) { /* cosmetic */ }
-  feeds.details = { ok: stat.missing === 0 && stat.failed === 0, stale: false, at: iso(), count: stat.total - stat.missing, ...(failures.length ? { error: failures.slice(0, 3).join(" | ").slice(0, 400) } : {}) };
+  if (stat.skipped) failures.unshift(`time budget used up: ${stat.skipped} IPO(s) keep their last copy until the next run`);
+  feeds.details = { ok: stat.missing === 0 && stat.failed === 0 && !stat.skipped, stale: false, at: iso(), count: stat.total - stat.missing, ...(failures.length ? { error: failures.slice(0, 3).join(" | ").slice(0, 400) } : {}) };
 
   // ---- 6. manifest ---------------------------------------------------------------
   const manifest = {
@@ -377,6 +406,7 @@ async function main(argv) {
   }
   const result = await build({ rawDir, plan, fetchImpl, now, debugDir, mode });
   report(result.manifest, { plan: result.plan, changed: result.changed });
+  // Publish when there is something new (or nothing published yet). A run with nothing new deploys nothing.
   if (result.changed || !fs.existsSync(path.join(outDir, "manifest.json"))) {
     if (result.manifest) publisher.publish({ rawDir, outDir, staticDir: path.resolve(root, "site"), log: console.log });
   }

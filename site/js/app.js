@@ -78,9 +78,10 @@ window.addEventListener("hashchange", onNav);
 window.addEventListener("popstate", onNav);
 
 // ---------------------------------------------------------------- keeping the data fresh
-// The lists (Live market, GMP Board, Calendar) are re-read once an hour while the page is open. The details of an
-// IPO that is open on screen are re-read every 15 minutes by the Live market view itself (see DETAIL_REFRESH_MS there).
-const LISTS_REFRESH_MS = 60 * 60 * 1000;
+// The lists (Live market, GMP Board, Calendar) and the details of an IPO that is open on screen are re-read every
+// 15 minutes while the page is open (the data itself is rebuilt every 15 minutes). Checking is cheap: a tiny
+// manifest is fetched, and the lists are only downloaded again when a new build exists.
+const LISTS_REFRESH_MS = 15 * 60 * 1000;
 let manifest = null, lastMain = null, lastCheck = Date.now();
 
 function reloadMounted() {
@@ -99,11 +100,9 @@ async function refreshLists() {
   if (lastMain !== null && m.main !== lastMain) { lastMain = m.main; reloadMounted(); }
 }
 setInterval(() => { if (!document.hidden) refreshLists(); }, LISTS_REFRESH_MS);
-// coming back to a tab that was in the background for more than an hour
+// coming back to a tab that was in the background for more than 15 minutes
 document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - lastCheck > LISTS_REFRESH_MS) refreshLists(); });
 
 // ---------------------------------------------------------------- go
-// Always open on the Live market feed on a fresh page load. This mounts and loads
-// the live feed immediately instead of waiting for the Live market tab to be clicked.
-show("live");
+show(tabFromHash());
 api.meta(true);

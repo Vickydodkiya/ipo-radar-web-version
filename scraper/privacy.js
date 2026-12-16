@@ -2,7 +2,7 @@
 // scraper/privacy.js — the data sources are never named on the site.
 //
 // Everything that reaches the public files (data, messages, warnings) passes through here. The names are
-// derived from the configured addresses (scraper/config/sources.js), so no name is written into this repository.
+// derived from the configured addresses (scraper/config/sources.js), whatever they are.
 // ============================================================================
 "use strict";
 
@@ -50,7 +50,9 @@ function publicMsg(e) {
 }
 
 // The values GitHub should hide if they ever show up in a log line (::add-mask::).
+// Only when the addresses come from a secret: built-in ones are in the repository anyway, and hiding them would make logs unreadable.
 function maskValues() {
+  if (require("./config/sources").from !== "secret") return [];
   return [...new Set([...ADDRESSES, ...HOSTS, ...LABELS].filter(Boolean))];
 }
 
