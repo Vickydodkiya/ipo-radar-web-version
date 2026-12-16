@@ -130,6 +130,8 @@ Meanwhile each tab keeps showing its last good data.
 
 **Runs are not happening at all.** Check, in this order: (1) Settings → Actions → General → *Allow all actions* is selected; (2) the workflow file is on the repository's **default branch** (scheduled runs only ever use that branch's copy); (3) the repository is not a **fork** (GitHub switches schedules off in forks until you press *Enable workflow* in the Actions tab); (4) the `cron:` lines in `.github/workflows/pages.yml` are still the two 15-minute / hourly ones — a single `cron: "32 * * * *"` line means *hourly only*.
 
+**"The deployment was rejected or didn't satisfy other protection rules."** The *deploy* job is refused by the `github-pages` environment before it starts. Open the failed run: the line just above names the reason, usually *Branch "…" is not allowed to deploy to github-pages*. Fix it in **Settings → Environments → github-pages**: under *Deployment branches and tags* choose *No restriction*, or *Selected branches and tags* and add your default branch (`main`); remove *Required reviewers* and *Wait timer* (or approve the waiting run). Runs started by hand on another branch are no longer deployed (the build still runs), so they cannot cause this.
+
 **Runs are red.** Open the run: the red step names the reason. An invalid `IPO_SOURCES` secret is only a warning (the built-in addresses are used).
 
 **The schedule stopped.** GitHub disables scheduled workflows after 60 days without repository activity. The workflow re-enables itself on every scheduled run, which normally prevents it; if it ever happens, press *Enable workflow* in the Actions tab.

@@ -133,8 +133,10 @@ jobs:
           TRIGGER: ${{ github.event_name }}
           PLAN: ${{ steps.build.outputs.plan }}
           CHANGED: ${{ steps.build.outputs.changed }}
+          OFF_BRANCH: ${{ github.event_name == 'workflow_dispatch' && github.ref_name != github.event.repository.default_branch }}
         run: |
-          if [ -z "$CHANGED" ]; then R="the data build FAILED or ran out of time - the site keeps its last data (see the red step)";
+          if [ "$OFF_BRANCH" = "true" ]; then R="manual run on a branch that is not the default branch -> data built, NOT deployed (run it on the default branch to deploy)";
+          elif [ -z "$CHANGED" ]; then R="the data build FAILED or ran out of time - the site keeps its last data (see the red step)";
           elif [ "$CHANGED" = "true" ]; then R="new data -> the site is deployed";
           elif [ "$PLAN" = "skip" ]; then R="the last build is only minutes old (a delayed run released together with the previous one) -> nothing to do";
           else R="nothing to refresh (no IPO is open today) -> no deployment, which is normal"; fi
@@ -151,7 +153,10 @@ jobs:
 
   deploy:
     needs: build
-    if: needs.build.outputs.changed == 'true'
+    # Only new data is deployed. A manual run started on another branch (for example a Copilot branch) builds but never
+    # deploys: the "github-pages" environment only accepts the branches listed in Settings -> Environments -> github-pages,
+    # and a job it refuses fails with "The deployment was rejected or didn't satisfy other protection rules".
+    if: needs.build.outputs.changed == 'true' && (github.event_name != 'workflow_dispatch' || github.ref_name == github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 5      # a Pages deployment times out after 10 minutes anyway
     environment:

@@ -173,7 +173,7 @@ test("static: the workflow — schedule, one-run-at-a-time, time limits, deploy 
   assert.match(wf, /IPO_SOURCES: \$\{\{ secrets\.IPO_SOURCES \}\}\s+# optional/, "the secret is optional");
   assert.match(wf, /node scraper\/build-data\.js/);
   assert.match(wf, /upload-pages-artifact@v4[\s\S]*path: site/); assert.match(wf, /deploy-pages@v4/);
-  assert.match(wf, /if: needs\.build\.outputs\.changed == 'true'/); assert.match(wf, /changed: \$\{\{ steps\.build\.outputs\.changed \}\}/);
+  assert.match(wf, /if: needs\.build\.outputs\.changed == 'true' && \(github\.event_name != 'workflow_dispatch' \|\| github\.ref_name == github\.event\.repository\.default_branch\)/, "only the default branch deploys when started by hand; schedule and push are never blocked by that rule"); assert.match(wf, /changed: \$\{\{ steps\.build\.outputs\.changed \}\}/);
   assert.match(wf, /pages: write/); assert.match(wf, /id-token: write/); assert.match(wf, /TZ: Asia\/Kolkata/);
   assert.match(wf, /actions\/cache\/restore@v4[\s\S]*path: \.cache\/data/); assert.match(wf, /actions\/cache\/save@v4[\s\S]*path: \.cache\/data/);
   assert.ok(!/path: site\/data/.test(wf), "the private snapshot is the only thing cached");
