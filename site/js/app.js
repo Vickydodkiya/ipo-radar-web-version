@@ -1,6 +1,6 @@
 // ============================================================================
-// js/app.js — page controller: three tabs (Live market · GMP Board · Calendar), theme,
-// and the automatic refresh of what is on screen.
+// js/app.js — page controller: three tabs (Live market · GMP Board · Calendar),
+// theme, and the "data status" chip. The tabs themselves are the original views.
 // ============================================================================
 import { api } from "./api.js";
 import { prefs } from "./ui-prefs.js";
@@ -12,6 +12,7 @@ const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
 const TABS = ["live", "gmp", "calendar"];
 const TITLES = { live: "Live market", gmp: "GMP Board", calendar: "Calendar" };
+const hhmm = (iso) => { const d = new Date(iso); return isNaN(d) ? "" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); };
 
 // ---------------------------------------------------------------- theme
 const THEMES = ["midnight", "dark", "light"];
@@ -35,7 +36,7 @@ let active = null;
 
 function tabFromHash() {
   const seg = location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
-  if (seg[0] === "ipo") seg.shift();                                   // older links: #/ipo/gmp
+  if (seg[0] === "ipo") seg.shift();                                   // links made for the desktop app: #/ipo/gmp
   return TABS.includes(seg[0]) ? seg[0] : "live";
 }
 
@@ -77,32 +78,59 @@ const onNav = () => { const t = tabFromHash(); if (t !== active) show(t); };
 window.addEventListener("hashchange", onNav);
 window.addEventListener("popstate", onNav);
 
-// ---------------------------------------------------------------- keeping the data fresh
-// The lists (Live market, GMP Board, Calendar) and the details of an IPO that is open on screen are re-read every
-// 15 minutes while the page is open (the data itself is rebuilt every 15 minutes). Checking is cheap: a tiny
-// manifest is fetched, and the lists are only downloaded again when a new build exists.
-const LISTS_REFRESH_MS = 15 * 60 * 1000;
-let manifest = null, lastMain = null, lastCheck = Date.now();
+// ---------------------------------------------------------------- data status chip
+const FEED_NAMES = { market: "Live market list", details: "IPO details", gmp: "GMP Board", calendar: "Calendar", holidays: "Exchange holidays" };
+const FEED_ORDER = ["market", "details", "gmp", "calendar", "holidays"];
+const ago = (iso) => {
+  const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (!Number.isFinite(m)) return "";
+  return m < 1 ? "just now" : m < 60 ? `${m} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
+};
+const feedState = (f) => (f.ok ? "ok" : f.stale ? "warn" : "bad");
+let manifest = null, lastGen = null;
+
+function paintStatus() {
+  const chip = $("#status-chip"), text = $("#status-text"), panel = $("#status-panel");
+  $("#demo-banner").hidden = !(manifest && manifest.mode === "demo");
+  if (!manifest) {
+    chip.dataset.state = "bad"; text.textContent = "No data yet";
+    panel.innerHTML = `<h4>Data status</h4><p class="sp-foot" style="margin:0">No data has been published yet. Run the “Update data and deploy” workflow once from the repository’s Actions tab (see README).</p>`;
+    return;
+  }
+  const feeds = FEED_ORDER.filter((k) => manifest.feeds[k]).map((k) => [k, manifest.feeds[k]]);
+  const bad = feeds.filter(([, f]) => !f.ok).length;
+  const asOf = (manifest.feeds.market && manifest.feeds.market.at) || manifest.generatedAt;
+  const age = (Date.now() - new Date(asOf).getTime()) / 60000;
+  chip.dataset.state = manifest.mode === "demo" ? "demo" : bad >= feeds.length ? "bad" : bad || age > 180 ? "warn" : "ok";
+  text.textContent = manifest.mode === "demo" ? "Demo data" : `Data ${hhmm(asOf)} · ${ago(asOf)}`;
+  panel.innerHTML = `<h4>Data status${manifest.mode === "demo" ? " — demo" : ""}</h4><ul>${feeds.map(([k, f]) => `
+    <li data-state="${feedState(f)}"><i class="dot" aria-hidden="true"></i><span><b>${esc(FEED_NAMES[k] || k)}</b> — ${f.ok ? "up to date" : f.stale ? "showing the last good copy" : "not available"}${f.count != null && f.count !== "" ? ` · ${esc(f.count)} item${f.count === 1 ? "" : "s"}` : ""}${f.at ? ` · ${esc(hhmm(f.at))}` : ""}</span>${f.error ? `<span class="err">${esc(f.error)}</span>` : ""}</li>`).join("")}</ul>
+    <p class="sp-foot">Built ${esc(new Date(manifest.generatedAt).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }))}. The site updates on a schedule; “Refresh” in a tab loads the newest snapshot.</p>`;
+}
 
 function reloadMounted() {
   // a view that is already loading (its own Refresh was pressed) is skipped
   for (const t of TABS) { const v = views[t]; if (v && v.loaded() && !panes[t].querySelector(".is-busy")) v.load(true); }
 }
 window.addEventListener("ipo:manifest", (e) => {
-  manifest = e.detail;
-  $("#demo-banner").hidden = !(manifest && manifest.mode === "demo");
-  if (lastMain === null) lastMain = manifest.main;
+  manifest = e.detail; paintStatus();
+  const first = lastGen === null; const changed = manifest.generatedAt !== lastGen; lastGen = manifest.generatedAt;
+  if (!first && changed) reloadMounted();
 });
-async function refreshLists() {
-  lastCheck = Date.now();
-  const m = await api.meta(true);
-  if (!m) return;
-  if (lastMain !== null && m.main !== lastMain) { lastMain = m.main; reloadMounted(); }
-}
-setInterval(() => { if (!document.hidden) refreshLists(); }, LISTS_REFRESH_MS);
-// coming back to a tab that was in the background for more than 15 minutes
-document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - lastCheck > LISTS_REFRESH_MS) refreshLists(); });
+async function checkForNewData() { await api.meta(true); if (!manifest) paintStatus(); }
+
+$("#status-chip").addEventListener("click", (e) => {
+  e.stopPropagation();
+  const panel = $("#status-panel"); panel.hidden = !panel.hidden; $("#status-chip").setAttribute("aria-expanded", String(!panel.hidden));
+});
+document.addEventListener("click", (e) => { const p = $("#status-panel"); if (!p.hidden && !p.contains(e.target)) { p.hidden = true; $("#status-chip").setAttribute("aria-expanded", "false"); } });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") { const p = $("#status-panel"); if (!p.hidden) { p.hidden = true; $("#status-chip").setAttribute("aria-expanded", "false"); } } });
+
+// Pick up a new build while the page stays open (the manifest is tiny; nothing else is fetched unless it changed).
+setInterval(() => { if (!document.hidden) checkForNewData(); }, 5 * 60 * 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && lastGen !== null) checkForNewData(); });
+setInterval(() => { if (manifest) paintStatus(); }, 60 * 1000);          // keep "7 min ago" honest
 
 // ---------------------------------------------------------------- go
 show(tabFromHash());
-api.meta(true);
+checkForNewData();

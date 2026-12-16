@@ -19,7 +19,7 @@ const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; ch
 function serve() {
   const server = http.createServer((req, res) => {
     let p;
-    try { p = decodeURIComponent(new URL(req.url, "http://localhost").pathname); } catch (_) { res.writeHead(400); return res.end("bad request"); }
+    try { p = decodeURIComponent(new URL(req.url, "http://x").pathname); } catch (_) { res.writeHead(400); return res.end("bad request"); }
     if (BASE !== "/" && p === BASE.slice(0, -1)) { res.writeHead(301, { Location: BASE }); return res.end(); }
     if (!p.startsWith(BASE)) { res.writeHead(404); return res.end("not found"); }
     let rel = p.slice(BASE.length);

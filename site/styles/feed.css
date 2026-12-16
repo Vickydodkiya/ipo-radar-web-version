@@ -20,6 +20,7 @@
 .lm-spin-ico { display: inline-block; }
 .is-busy .lm-spin-ico { animation: lm-spin .8s linear infinite; }
 @keyframes lm-spin { to { transform: rotate(360deg); } }
+.lm-foot-note { margin: 18px 2px 4px; font-size: var(--fs-12); color: var(--c-text-muted); max-width: 90ch; }
 
 /* ---------- Card grid ---------- */
 .lm-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr)); gap: var(--lm-gap); }
@@ -119,6 +120,7 @@
 .lm-result-bars b { color: var(--c-text); font-variant-numeric: tabular-nums; }
 
 /* exchange-holiday line under the cards */
+.lm-hol { display: block; margin-top: 4px; }
 .lm-link { appearance: none; background: none; border: 0; padding: 0; font: inherit; color: var(--c-brand); cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .lm-link:hover { text-decoration-thickness: 2px; }
 .lm-link:disabled { opacity: .6; cursor: progress; }
@@ -294,13 +296,14 @@
   .lm-card, .lm-tab-ind { transition: none; }
 }
 
-/* ---- GMP Board ---------------------------------------------------------- */
+/* ---- GMP Board + backup-GMP markers ------------------------------------- */
 .gb-table td { vertical-align: top; }
 .gb-name { min-width: 200px; }
 .gb-sub { font-size: var(--fs-11); }
 .gb-hist { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .gb-chip { font-size: var(--fs-11); padding: 1px 6px; border-radius: 999px; background: var(--c-elev-2); color: var(--c-text-muted); white-space: nowrap; }
 .gb-chip b { font-weight: 650; }
+.lm-gmp-src { font-size: var(--fs-11); color: var(--c-text-muted); font-style: italic; }
 
 /* ---- IPO Calendar tab ---------------------------------------------------- */
 .cal-seg { display: inline-flex; flex: 0 0 auto; }

@@ -1,9 +1,10 @@
 // ============================================================================
 // views/gmp-board.js — "GMP Board" tab.
 //
-// Every IPO in the grey-market table with its premium, estimated listing price
+// Every IPO in the backup grey-market table with its premium, estimated listing price
 // and profit per lot. Sits beside "Live market" and "Calendar" and uses the same toolbar,
 // filters and sort. Read-only; a failure only shows a message in this tab.
+// The data is the snapshot data/gmp.json written by scraper/build-data.js.
 // Status / board / sort choices are remembered (ui-prefs.js).
 // ============================================================================
 
@@ -54,7 +55,8 @@ export function mountGmpBoard(host) {
       <button class="btn" id="gb-refresh" type="button"><span class="lm-spin-ico" aria-hidden="true">⟳</span> Refresh</button>
       <span class="lm-meta" id="gb-meta" aria-live="polite"></span>
     </div>
-    <div id="gb-body"></div>`;
+    <div id="gb-body"></div>
+    <p class="lm-foot-note">Grey-market premium is an unofficial figure, not an exchange price. It can change quickly, may be delayed and is not a promise of the listing price. Profit per lot = GMP × lot size, before brokerage and taxes.</p>`;
   const $ = (s) => host.querySelector(s);
   $("#gb-status").value = statusF; $("#gb-board").value = boardF; $("#gb-sort").value = sortF;
   const paintRev = () => { const b = $("#gb-rev"); b.setAttribute("aria-pressed", String(revF)); b.classList.toggle("btn-primary", revF); };
@@ -101,12 +103,13 @@ export function mountGmpBoard(host) {
     }
     const all = (data && data.rows) || [], rows = visible();
     const when = data && data.fetchedAt ? new Date(data.fetchedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
-    meta.textContent = `${rows.length} of ${all.length} IPOs · updated ${when}`;
+    meta.textContent = `${rows.length} of ${all.length} IPOs · updated ${when}${data && data.stale ? " (saved copy — refresh failed)" : ""}`;
     if (!rows.length) {
       body.innerHTML = `<div class="lm-notice"><b>No IPOs match these filters.</b><span class="muted">${all.length ? "Try a different status or clear the search." : "The table has no IPOs right now."}</span>${all.length ? `<button class="btn btn-sm" type="button" data-act="clear">Clear filters</button>` : ""}</div>`;
       return;
     }
-    body.innerHTML = `<div class="lm-scroll"><table class="table lm-table gb-table"><thead><tr>
+    body.innerHTML = `${data && data.warning ? `<div class="lm-notice warn">${esc(data.warning)}</div>` : ""}
+      <div class="lm-scroll"><table class="table lm-table gb-table"><thead><tr>
         <th>IPO</th><th class="text-right">GMP</th><th class="text-right">Est. listing</th><th class="text-right">Per lot</th><th class="text-right">Range</th>
         <th class="text-right">Price</th><th class="text-right">Sub.</th><th class="text-right">Issue size</th><th class="text-right">Rating</th>
         <th class="text-right">Bidding</th><th class="text-right">Listing</th><th class="text-right">Updated</th></tr></thead>
@@ -118,7 +121,7 @@ export function mountGmpBoard(host) {
     const rb = $("#gb-refresh"); rb.disabled = true; rb.classList.add("is-busy");
     draw();
     try { data = await api.gmp.list(!!force); }
-    catch (e) { error = (e && e.message) || String(e); if (data) ui.toast("Could not refresh the data just now.", "warn"); }
+    catch (e) { error = (e && e.message) || String(e); if (data) ui.toast("Refresh failed: " + error, "warn"); }
     loading = false;
     rb.disabled = false; rb.classList.remove("is-busy");
     draw();

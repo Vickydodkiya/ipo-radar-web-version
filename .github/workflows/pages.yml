@@ -1,56 +1,23 @@
 # Update data and deploy
 #
-# Builds the data (scraper/build-data.js) and publishes site/ to GitHub Pages.
+# Builds the data snapshots (scraper/build-data.js) and publishes site/ to GitHub Pages.
+#   * on a schedule  — every 15 min during the Indian day, hourly overnight
+#   * on every push to the default branch
+#   * on demand      — Actions tab → "Update data and deploy" → Run workflow
 #
-#   every 15 min, 08:37-23:22 IST   "auto" run. Light: only the IPOs that are open today are refreshed. When the last
-#                                    FULL run is 50+ minutes old (or a new Indian day has begun) it is a full run
-#                                    instead: holidays, GMP board, Live market list, calendar, every IPO's details.
-#   hourly, 23:47-07:47 IST          "auto" run (a full one: nothing is open overnight)
-#   on every push to main/master     full run (docs-only pushes are ignored)
-#   on demand                        Actions tab -> "Update data and deploy" -> Run workflow (full / fast / auto)
-#
-# HOW OVERLAPS, DELAYS AND QUEUES ARE HANDLED (GitHub's rules, https://docs.github.com/actions):
-#   * A schedule is "best effort": GitHub starts runs late under load and may drop some. So no run depends on the
-#     previous one having started on time: every run reads the CURRENT data and publishes it ("latest wins").
-#   * Ticks that GitHub delays and then releases together are collapsed: a run that finds the last build under
-#     4 minutes old does nothing (decidePlan -> "skip") and deploys nothing.
-#   * A run can never outlive the 15-minute tick: the data build has a time budget (6 min full / 3 min fast), the
-#     build step is cut off at 8 minutes and the whole job at 10. Past the budget nothing new is requested; what has
-#     been read is published and the rest keeps its last good copy. (A run that took longer than the tick was what
-#     made the following runs queue up behind it and get cancelled.)
-#   * One run at a time (the concurrency group below): GitHub keeps ONE running and ONE waiting run per group and
-#     cancels any older waiting one, so a backlog can never build up and deployments never overlap. The newest wins.
-#   * Cron times are UTC. India has no daylight saving: IST = UTC + 5:30 all year (tests/site.test.js checks the
-#     schedule in IST).
-#
-# DO NOT turn the schedule into a single hourly line - the 15-minute refresh would be gone.
-#
-# One-time setting:  Repository -> Settings -> Pages -> Build and deployment -> Source = "GitHub Actions".
-# No secret is needed. (Optional: a secret IPO_SOURCES moves the data addresses out of the code, see scraper/config/sources.js.)
+# One-time setting:  Repository → Settings → Pages → Build and deployment → Source = "GitHub Actions".
 
 name: Update data and deploy
 
 on:
   push:
     branches: [main, master]
-    paths-ignore: ["**.md"]
   schedule:
-    # UTC. 03:00-17:59 UTC = 08:30-23:29 IST: every 15 minutes. Odd minutes on purpose: GitHub names the start of every
-    # hour as a high-load time, and round times are where everybody else's schedules fire too.
+    # UTC. 03:00–17:59 UTC = 08:30–23:29 IST: every 15 minutes (off the :00/:30 marks, which GitHub delays most)
     - cron: "7,22,37,52 3-17 * * *"
-    # 18:00-02:59 UTC = 23:30-08:29 IST: hourly. This line and the one above are 25+ minutes apart at every boundary.
+    # the rest of the night: hourly
     - cron: "17 18-23,0-2 * * *"
   workflow_dispatch:
-    inputs:
-      mode:
-        description: "full = everything, fast = only the IPOs open today, auto = what the schedule would do now"
-        type: choice
-        options: [full, fast, auto]
-        default: full
-      debug:
-        description: "Keep the raw pages of unreadable sources as a downloadable artifact (for fixing a layout change)"
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -58,22 +25,18 @@ permissions:
   id-token: write
   actions: write            # only used by the "keep the schedule alive" step
 
-# One run at a time. A newer run waits for the one in progress (it is never cancelled mid-deploy); if several wait,
-# only the newest is kept. Do not set cancel-in-progress: true - a run that is always cancelled by the next tick never finishes.
+# Never run two deployments at once; a newer run waits for the one in progress (it is not cancelled mid-deploy).
 concurrency:
   group: pages
   cancel-in-progress: false
 
 env:
-  TZ: Asia/Kolkata          # IPO dates are Indian calendar dates (the scripts also use Asia/Kolkata explicitly)
+  TZ: Asia/Kolkata          # IPO dates are Indian calendar dates
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 10     # shorter than the 15-minute tick
-    outputs:
-      changed: ${{ steps.build.outputs.changed }}
-      plan: ${{ steps.build.outputs.plan }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
 
@@ -86,34 +49,27 @@ jobs:
         if: github.event_name == 'push'
         run: npm test
 
-      # The last good snapshot (private, never published). A source that is down for a while then keeps showing its last good data.
+      # The last good snapshot. A source that is down for a while then keeps showing its last good data (marked "stale").
       - name: Restore the previous data
         uses: actions/cache/restore@v4
         with:
-          path: .cache/data
+          path: site/data
           key: ipo-data-${{ github.run_id }}
           restore-keys: |
             ipo-data-
 
       - name: Build the data
-        id: build
-        timeout-minutes: 8
-        env:
-          IPO_SOURCES: ${{ secrets.IPO_SOURCES }}          # optional - the built-in addresses are used when it is empty
-          IPO_ID_SALT: ${{ secrets.IPO_ID_SALT }}          # optional
-          BUILD_MODE: ${{ github.event_name == 'schedule' && 'auto' || inputs.mode || 'full' }}
         run: node scraper/build-data.js
 
       - name: Save the data for the next run
-        if: steps.build.outputs.changed == 'true'
         uses: actions/cache/save@v4
         with:
-          path: .cache/data
+          path: site/data
           key: ipo-data-${{ github.run_id }}
 
-      # Raw pages are kept (3 days) only on a manual run with "debug" ticked, so a layout change can be diagnosed.
+      # Raw pages are kept (3 days) only when a parser could not read a page, so a layout change can be diagnosed.
       - name: Keep the raw pages of unreadable sources
-        if: always() && github.event_name == 'workflow_dispatch' && inputs.debug && hashFiles('.cache/market-debug/**') != ''
+        if: always() && hashFiles('.cache/market-debug/**') != ''
         uses: actions/upload-artifact@v4
         with:
           name: market-debug
@@ -121,26 +77,9 @@ jobs:
           retention-days: 3
 
       - name: Upload the site
-        if: steps.build.outputs.changed == 'true'
         uses: actions/upload-pages-artifact@v4
         with:
           path: site
-
-      # One line at the top of the run page that says what this run did.
-      - name: What this run did
-        if: always()
-        env:
-          TRIGGER: ${{ github.event_name }}
-          PLAN: ${{ steps.build.outputs.plan }}
-          CHANGED: ${{ steps.build.outputs.changed }}
-          OFF_BRANCH: ${{ github.event_name == 'workflow_dispatch' && github.ref_name != github.event.repository.default_branch }}
-        run: |
-          if [ "$OFF_BRANCH" = "true" ]; then R="manual run on a branch that is not the default branch -> data built, NOT deployed (run it on the default branch to deploy)";
-          elif [ -z "$CHANGED" ]; then R="the data build FAILED or ran out of time - the site keeps its last data (see the red step)";
-          elif [ "$CHANGED" = "true" ]; then R="new data -> the site is deployed";
-          elif [ "$PLAN" = "skip" ]; then R="the last build is only minutes old (a delayed run released together with the previous one) -> nothing to do";
-          else R="nothing to refresh (no IPO is open today) -> no deployment, which is normal"; fi
-          echo "**Trigger:** $TRIGGER - **run:** ${PLAN:-none} - $R" >> "$GITHUB_STEP_SUMMARY"
 
       # GitHub switches scheduled workflows off after 60 days without repository activity. Re-enabling the
       # workflow resets that timer. Best effort: it never fails the run.
@@ -153,12 +92,8 @@ jobs:
 
   deploy:
     needs: build
-    # Only new data is deployed. A manual run started on another branch (for example a Copilot branch) builds but never
-    # deploys: the "github-pages" environment only accepts the branches listed in Settings -> Environments -> github-pages,
-    # and a job it refuses fails with "The deployment was rejected or didn't satisfy other protection rules".
-    if: needs.build.outputs.changed == 'true' && (github.event_name != 'workflow_dispatch' || github.ref_name == github.event.repository.default_branch)
     runs-on: ubuntu-latest
-    timeout-minutes: 5      # a Pages deployment times out after 10 minutes anyway
+    timeout-minutes: 10
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

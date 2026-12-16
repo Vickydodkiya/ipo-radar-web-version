@@ -1,4 +1,3 @@
-require("./_env");
 // Test fixtures for the live-market parser: small HTML pages that mirror the real
 // page structure (headings, label/value tables, day-wise tables). Not a test file.
 
@@ -66,7 +65,7 @@ const gmpTable = (rows = gmpRows) => table([tr("Date &amp; time", "GMP", "Change
 
 const detailPage = ({ withSubscription = true } = {}) => `<!doctype html><html><head>
 <title>HD Fire Protect IPO Date, Price, GMP, Review (HD Fire IPO)</title></head><body>
-<nav><a href="/ipo">IPO</a> Welcome to Sample IPO</nav>
+<nav><a href="/ipo">IPO</a> Welcome to IPO Ji</nav>
 <h1>HD Fire Protect IPO</h1>
 <div>Mainboard · As of 13 Oct 2026, 1:48 PM IST</div>
 <section><h3>IPO timeline</h3>
@@ -116,8 +115,8 @@ ${table([tr("Holding", "Percentage"), tr("Pre-Issue Holding", "100%"), tr("Post-
 <section><h2>Contact Information</h2><h3>Contact Details</h3><p>HD Fire Protect Ltd, Plot 5, MIDC, Thane, Maharashtra</p><p>Phone: +91 22 1234 5678</p><p>Email: ipo@hdfire.example</p><p>Website: www.hdfire.example</p>
 <h3>Registrar Contact Details</h3><p>Phone: +91 810 811 4949</p><p>Email: hdfire.ipo@registrar.example</p></section>
 <section><h2>HD Fire Protect IPO FAQs</h2><h3>HD Fire Protect IPO GMP History</h3>${gmpTable(gmpRows.slice(0, 3))}</section>
-<h3>Welcome to Sample IPO (modal)</h3><p>Visit sampleipo.test for more</p>
-<footer>© Sample IPO</footer></body></html>`;
+<h3>Welcome to IPO Ji (modal)</h3><p>Visit ipoji.com for more</p>
+<footer>© IPO Ji</footer></body></html>`;
 
 // Subscription page — a CLOSED issue with every table (mirrors a real closed IPO).
 const subscriptionPage = () => `<!doctype html><html><head><title>Orient Cables IPO Subscription Status</title></head><body>
@@ -148,7 +147,7 @@ ${table([tr("Category", "Times (by applications)"), tr("bHNI", "26.83x"), tr("sH
 // ---------------------------------------------------------------------------
 const kv = (k, ...vals) => `<div class="kv"><div class="k">${k}</div>${vals.map(v => `<div class="v"><span>${v}</span></div>`).join("")}</div>`;
 const cardsPage = () => `<!doctype html><html><head><title>HD Fire Protect IPO Date, Price, GMP, Review</title></head><body>
-<nav><a href="/ipo">IPO</a> Welcome to Sample IPO</nav>
+<nav><a href="/ipo">IPO</a> Welcome to IPO Ji</nav>
 <h1>HD Fire Protect IPO</h1>
 <section><h3>IPO timeline</h3>
 <div class="tl"><div class="step"><div>Open</div><div>13 Oct 2026</div></div><div class="step"><div>Close</div><div>15 Oct 2026</div></div>

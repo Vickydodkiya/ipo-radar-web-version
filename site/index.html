@@ -27,17 +27,26 @@
       <button class="btn" data-tab="calendar" role="tab" type="button">📅 Calendar</button>
     </nav>
     <div class="site-actions">
+      <button class="chip chip-status" id="status-chip" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="status-panel" title="Data status">
+        <i class="dot" aria-hidden="true"></i><span id="status-text">Loading…</span>
+      </button>
       <button class="btn btn-ghost" id="btn-theme" type="button" title="Switch theme" aria-label="Switch theme">☼</button>
     </div>
   </header>
 
-  <div class="demo-banner" id="demo-banner" hidden><b>Demo data.</b> Sample IPOs dated around 14 Oct 2026 — not real market data.</div>
+  <section class="status-panel" id="status-panel" hidden aria-label="Data status"></section>
+  <div class="demo-banner" id="demo-banner" hidden><b>Demo data.</b> These are sample IPOs dated around 14 Oct 2026 — not real market data. Run the scheduled workflow (see README) to get live data.</div>
 
   <main class="site-main" id="view-root">
     <div id="pane-live" role="tabpanel" hidden></div>
     <div id="pane-gmp" role="tabpanel" hidden></div>
     <div id="pane-calendar" role="tabpanel" hidden></div>
   </main>
+
+  <footer class="site-foot">
+    IPO figures, grey-market premiums and dates are unofficial, may be delayed or wrong, and are not investment advice.
+    Always check the exchange and registrar notices.
+  </footer>
 
   <div class="toast-host" id="toast-host" aria-live="polite"></div>
   <noscript><p style="padding:24px">IPO Radar needs JavaScript.</p></noscript>

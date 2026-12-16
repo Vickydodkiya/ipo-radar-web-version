@@ -1,4 +1,3 @@
-require("./_env");
 const test = require("node:test");
 const assert = require("node:assert");
 const g = require("../scraper/services/gmp-fallback");
@@ -246,7 +245,7 @@ test("no backup branding leaks into user-visible card/detail text", async () => 
   const backup = g.createService({ fetchImpl: okPage(reportPage()), now: () => NOW });
   const svc = m.createService({ db, settings: { get: () => [] }, fetchImpl: homeNetwork({ "/ipo/vaibhav-vyapaar-ipo": bareDetail }), now: () => NOW, gmpFallback: backup });
   const all = JSON.stringify([await svc.list(), await svc.details("vaibhav-vyapaar-ipo")]);
-  assert.ok(!/samplegmp/i.test(all));
+  assert.ok(!/investorgain/i.test(all));
 });
 
 test("rating column: the real header '🔥Rating▲▼' is mapped, and a row's 🔥-only cell is the fallback when no header maps", () => {

@@ -1,4 +1,3 @@
-require("./_env");
 // Mainboard / SME on a Live-market LIST card is copied from the card's own segment badge — no detail page is opened for it,
 // and no other badge (status, exchange, tentative, buttons, footer links) can change it.
 const test = require("node:test");
