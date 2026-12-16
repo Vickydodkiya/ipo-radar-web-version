@@ -165,9 +165,9 @@ test("static: the three tabs, their panes and the views they mount are all wired
   assert.match(app, /could not be shown/);                                                             // a tab that cannot start is isolated
 });
 
-test("static: the workflow — unified hourly schedule, secret sources, deploy only when something changed", () => {
+test("static: the workflow — unified 15-minute schedule, secret sources, deploy only when something changed", () => {
   const wf = fs.readFileSync(path.join(ROOT, ".github/workflows/pages.yml"), "utf8");
-  assert.match(wf, /cron: "32 \* \* \* \*"/); assert.doesNotMatch(wf, /2,17,32,47|15-23,0-3/); assert.match(wf, /workflow_dispatch/);
+  assert.match(wf, /cron: "\*\/15 \* \* \* \*"/); assert.match(wf, /cancel-in-progress: true/); assert.match(wf, /workflow_dispatch/);
   assert.match(wf, /BUILD_MODE: \$\{\{ github\.event_name == 'schedule' && 'full'/);
   assert.match(wf, /HOLIDAY_SYNC: \$\{\{ github\.event_name == 'workflow_dispatch' && 'true'/);
   assert.match(wf, /IPO_SOURCES: \$\{\{ secrets\.IPO_SOURCES \}\}/);

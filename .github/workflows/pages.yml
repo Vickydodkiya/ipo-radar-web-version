@@ -2,8 +2,8 @@
 #
 # Collects the data (scraper/build-data.js) and publishes site/ to GitHub Pages.
 #
-#   every hour                     "full" run: holidays are preserved; all Live market, GMP, calendar
-#                                  and IPO details are refreshed together once per hour.
+#   every 15 minutes               "full" run: holidays are preserved; all Live market, GMP, calendar
+#                                  and IPO details are refreshed together every 15 minutes.
 #   on every push to main/master   full run (holidays are not downloaded)
 #   on demand                      Actions tab → "Update data and deploy" → Run workflow (full; refreshes holidays)
 #
@@ -17,8 +17,7 @@ on:
   push:
     branches: [main, master]
   schedule:
-    # One stable hourly cadence. UTC 32nd minute avoids collisions with the previous 15-minute schedule.
-    - cron: "32 * * * *"
+    - cron: "*/15 * * * *"
   workflow_dispatch:
     inputs:
       mode:
@@ -37,10 +36,10 @@ permissions:
   id-token: write
   actions: write            # only used by the "keep the schedule alive" step
 
-# Runs never overlap (they share the data cache); a newer run waits for the one in progress.
+# Runs share the data cache; cancel an older run so the newest scheduled update is not stuck waiting.
 concurrency:
   group: pages
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 env:
   TZ: Asia/Kolkata          # IPO dates are Indian calendar dates
@@ -64,7 +63,7 @@ jobs:
         run: npm test
 
       # The private snapshot of the last run (never published). A source that is down for a while keeps
-      # showing its last good data; every scheduled run refreshes the complete data set once per hour.
+      # showing its last good data; every scheduled run refreshes the complete data set every 15 minutes.
       - name: Restore the previous snapshot
         uses: actions/cache/restore@v4
         with:
