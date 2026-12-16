@@ -1,11 +1,11 @@
 # Update data and deploy
 #
 # Builds the data snapshots (scraper/build-data.js) and publishes site/ to GitHub Pages.
-#   * on a schedule  — every 15 min during the Indian day, hourly overnight
+#   * on an hourly schedule (GitHub may delay scheduled runs during high load)
 #   * on every push to the default branch
-#   * on demand      — Actions tab → "Update data and deploy" → Run workflow
+#   * on demand — Actions tab → "Update data and deploy" → Run workflow
 #
-# One-time setting:  Repository → Settings → Pages → Build and deployment → Source = "GitHub Actions".
+# One-time setting: Repository → Settings → Pages → Build and deployment → Source = "GitHub Actions".
 
 name: Update data and deploy
 
@@ -13,10 +13,8 @@ on:
   push:
     branches: [main, master]
   schedule:
-    # UTC. 03:00–17:59 UTC = 08:30–23:29 IST: every 15 minutes (off the :00/:30 marks, which GitHub delays most)
-    - cron: "7,22,37,52 3-17 * * *"
-    # the rest of the night: hourly
-    - cron: "17 18-23,0-2 * * *"
+    # Run hourly away from the busiest minute-zero boundary. Schedules run only from the default branch.
+    - cron: "17 * * * *"
   workflow_dispatch:
 
 permissions:
@@ -92,6 +90,8 @@ jobs:
 
   deploy:
     needs: build
+    # GitHub Pages environment protection may reject feature branches; only deploy production refs.
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment:
